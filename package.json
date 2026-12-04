@@ -1,0 +1,10 @@
+{
+  "name": "test-game-please-ignore",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Browser bullet heaven game, served as static files on GitHub Pages",
+  "scripts": {
+    "dev": "npx --yes browser-sync@3 start --server --files \"**/*.{html,js,json,png}\""
+  },
+  "license": "UNLICENSED"
+}
