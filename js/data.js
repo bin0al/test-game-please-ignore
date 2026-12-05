@@ -48,10 +48,11 @@ export function setPath(obj, path, value) {
 const PATTERNS = ['swing', 'thrust', 'projectile', 'strike', 'beam', 'sweepBeam', 'zone', 'summon'];
 const ACTIVATIONS = ['cooldown', 'triggered', 'summonAttack', 'persistent'];
 const EVENTS = ['attack', 'hit', 'kill', 'damaged', 'timer', 'levelUp', 'pickup'];
+const DROP_EFFECTS = ['heal', 'healPercent', 'buff', 'collectAll'];
 const EFFECTS = ['heal', 'healPercent', 'buff', 'randomBuff', 'spawnAttack', 'applyStatus', 'killSummon'];
 
 export async function loadData(levelId) {
-  const [game, stats, palette, statuses, enemies, characters, itemIndex] = await Promise.all([
+  const [game, stats, palette, statuses, enemies, characters, itemIndex, drops] = await Promise.all([
     fetchJson('./data/game.json'),
     fetchJson('./data/stats.json'),
     fetchJson('./data/palette.json'),
@@ -59,6 +60,7 @@ export async function loadData(levelId) {
     fetchJson('./data/enemies.json'),
     fetchJson('./data/characters.json'),
     fetchJson('./data/items/index.json'),
+    fetchJson('./data/drops.json'),
   ]);
   const level = await fetchJson(`./data/levels/${levelId ?? game.startingLevel}.json`);
   const itemList = await Promise.all(itemIndex.items.map(id => fetchJson(`./data/items/${id}.json`)));
@@ -70,7 +72,7 @@ export async function loadData(levelId) {
   const colors = {};
   for (const [key, spec] of Object.entries(palette.colors)) {
     const rgb = specToRgb(spec);
-    colors[key] = { rgb, css: rgbToCss(rgb), three: new THREE.Color().setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace) };
+    colors[key] = { spec, rgb, css: rgbToCss(rgb), three: new THREE.Color().setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace) };
   }
   const color = ref => {
     if (typeof ref === 'string' && colors[ref]) return colors[ref];
@@ -171,7 +173,21 @@ export async function loadData(levelId) {
     for (const id of c.startingItems) if (!items[id]) warn(`Character "${c.id}": unknown starting item "${id}".`);
   for (const s of level.spawns) if (!enemyById[s.enemy]) warn(`Level "${level.id}": unknown enemy "${s.enemy}".`);
 
+  // Drops
+  for (const e of drops.table) {
+    if (e.pickup && !drops.pickups[e.pickup]) warn(`drops.json: table entry uses unknown pickup "${e.pickup}".`);
+    if (!e.pickup && !e.rollAgain) warn(`drops.json: table entry needs "pickup" or "rollAgain".`);
+    if (!(e.weight > 0)) warn(`drops.json: table entry "${e.pickup ?? e.name}" needs a positive weight.`);
+  }
+  for (const [id, p] of Object.entries(drops.pickups)) {
+    if (!colors[p.color]) warn(`drops.json pickup "${id}": unknown palette color "${p.color}".`);
+    for (const e of p.effects ?? []) {
+      if (!DROP_EFFECTS.includes(e.type)) warn(`drops.json pickup "${id}": unknown effect "${e.type}".`);
+      if (e.stat && !statIds.has(e.stat)) warn(`drops.json pickup "${id}": unknown stat "${e.stat}".`);
+    }
+  }
+
   for (const w of warnings) console.warn(`[content] ${w}`);
 
-  return { game, statDefs, statIds, colors, color, statusById, enemyById, characters: characters.characters, items, level, warnings };
+  return { game, statDefs, statIds, colors, color, statusById, enemyById, characters: characters.characters, items, level, drops, warnings };
 }

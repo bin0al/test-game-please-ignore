@@ -1,6 +1,10 @@
 // One input layer for keyboard, gamepad and touch.
 // Gameplay reads `move` ({x, y}, length <= 1, +y is down the screen).
 // Menus read edge-triggered `nav` actions: up, down, left, right, confirm, back, pause.
+//
+// Touch steers by finger movement, not by distance from where the finger first landed: the
+// joystick's center trails the finger, staying at most `steerRadiusPx` behind it. Slide down and
+// you move down; slide back up past the center and you move up, wherever the touch started.
 
 const KEY_NAV = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
@@ -12,7 +16,7 @@ const DEADZONE = 0.2;
 const REPEAT_DELAY = 0.35, REPEAT_RATE = 0.12;
 
 export class Input {
-  constructor(touchSurface, joystickEls) {
+  constructor(touchSurface, joystickEls, touchOptions = {}) {
     this.keys = new Set();
     this.pressedKeys = [];
     this.move = { x: 0, y: 0 };
@@ -22,6 +26,10 @@ export class Input {
     this.stickRepeat = { dir: null, t: 0 };
     this.touch = null;
     this.joy = joystickEls;
+    this.steerRadius = touchOptions.steerRadiusPx ?? 30;
+    this.touchDeadzone = touchOptions.deadzonePx ?? 4;
+    const d = this.steerRadius * 2 + 24;
+    Object.assign(this.joy.base.style, { width: `${d}px`, height: `${d}px`, margin: `${-d / 2}px 0 0 ${-d / 2}px` });
 
     addEventListener('keydown', e => {
       if (e.code in KEY_NAV || e.code.startsWith('Arrow')) e.preventDefault();
@@ -34,12 +42,18 @@ export class Input {
 
     touchSurface.addEventListener('pointerdown', e => {
       if (e.pointerType !== 'touch' || this.touch) return;
-      this.touch = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY };
+      this.touch = { id: e.pointerId, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY };
       this.lastDevice = 'touch';
       this.showJoystick();
     });
     addEventListener('pointermove', e => {
-      if (this.touch && e.pointerId === this.touch.id) { this.touch.x = e.clientX; this.touch.y = e.clientY; this.showJoystick(); }
+      const t = this.touch;
+      if (!t || e.pointerId !== t.id) return;
+      t.x = e.clientX; t.y = e.clientY;
+      // Drag the center along so it never trails the finger by more than the steering radius.
+      const dx = t.x - t.ax, dy = t.y - t.ay, len = Math.hypot(dx, dy), R = this.steerRadius;
+      if (len > R) { t.ax = t.x - dx / len * R; t.ay = t.y - dy / len * R; }
+      this.showJoystick();
     });
     const end = e => { if (this.touch && e.pointerId === this.touch.id) { this.touch = null; this.showJoystick(); } };
     addEventListener('pointerup', end);
@@ -49,13 +63,10 @@ export class Input {
   showJoystick() {
     const { base, knob } = this.joy;
     if (!this.touch) { base.style.display = knob.style.display = 'none'; return; }
-    const R = 60;
-    let dx = this.touch.x - this.touch.ox, dy = this.touch.y - this.touch.oy;
-    const len = Math.hypot(dx, dy);
-    if (len > R) { dx *= R / len; dy *= R / len; }
+    const t = this.touch;
     base.style.display = knob.style.display = 'block';
-    base.style.transform = `translate(${this.touch.ox}px, ${this.touch.oy}px)`;
-    knob.style.transform = `translate(${this.touch.ox + dx}px, ${this.touch.oy + dy}px)`;
+    base.style.transform = `translate(${t.ax}px, ${t.ay}px)`;
+    knob.style.transform = `translate(${t.x}px, ${t.y}px)`;
   }
 
   /** Call once per frame. */
@@ -109,9 +120,9 @@ export class Input {
     }
 
     if (this.touch) {
-      const dx = this.touch.x - this.touch.ox, dy = this.touch.y - this.touch.oy;
-      const len = Math.hypot(dx, dy);
-      if (len > 8) { const s = Math.min(1, len / 60) / len; mx += dx * s; my += dy * s; }
+      const dx = this.touch.x - this.touch.ax, dy = this.touch.y - this.touch.ay;
+      const len = Math.hypot(dx, dy), dz = this.touchDeadzone;
+      if (len > dz) { const s = Math.min(1, (len - dz) / (this.steerRadius - dz)) / len; mx += dx * s; my += dy * s; }
     }
 
     const len = Math.hypot(mx, my);

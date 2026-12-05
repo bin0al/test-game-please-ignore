@@ -6,7 +6,7 @@ import { Inventory, describeOffer } from './items.js';
 import { Combat } from './combat.js';
 import { Enemies } from './enemies.js';
 import { Summons } from './summons.js';
-import { Gems } from './pickups.js';
+import { Gems, Drops } from './pickups.js';
 import { Fx } from './fx.js';
 import { Menu, Hud, tagChips, formatTime } from './ui.js';
 import { loadSave, recordRun } from './save.js';
@@ -87,6 +87,7 @@ export class Game {
     this.summons = new Summons(this);
     this.enemies = new Enemies(this);
     this.gems = new Gems(this);
+    this.drops = new Drops(this);
     this.buffs = [];
     this.time = 0; this.kills = 0; this.level = 1; this.xp = 0;
     this.xpToNext = this.xpForLevel(1);
@@ -153,6 +154,7 @@ export class Game {
   onEnemyKilled(e) {
     this.kills++;
     this.gems.drop(e.x, e.y, e.xp);
+    this.drops.onEnemyKilled(e);
   }
 
   onPlayerDeath() { this.endRun(false); }
@@ -174,6 +176,7 @@ export class Game {
     if (this.state !== 'playing') return; // died this frame
     this.combat.update(dt);
     this.gems.update(dt);
+    this.drops.update(dt);
     this.fx.update(dt);
 
     if (!this.endless && this.time >= this.data.level.durationSeconds) { this.endRun(true); return; }
@@ -187,6 +190,7 @@ export class Game {
       this.camera.lookAt(this.player.x, 0, this.player.y);
       this.enemies.render();
       this.gems.render();
+      this.drops.render();
     }
     this.renderer.render(this.scene, this.camera);
   }

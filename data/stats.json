@@ -37,6 +37,6 @@
       "description": "Bonus travel speed for attacks tagged [Projectile].",
       "affectsAttacks": [ { "requiresTag": "Projectile", "param": "speed", "op": "percent" } ]
     },
-    { "id": "pickupRange", "name": "Pickup Range", "format": "number", "description": "Distance at which XP is pulled toward you." }
+    { "id": "pickupRange", "name": "Pickup Range", "format": "percent", "description": "Bonus to the character's base pickup range (the distance at which XP and drops are pulled toward you)." }
   ]
 }

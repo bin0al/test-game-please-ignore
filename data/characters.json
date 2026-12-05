@@ -2,23 +2,23 @@
   "characters": [
     {
       "id": "knight", "name": "Knight", "description": "Starts with Excalibur.",
-      "color": "player", "baseMoveSpeed": 4.0, "startingItems": ["excalibur"],
-      "baseStats": { "maxHp": 10, "regen": 0, "defense": 0, "moveSpeed": 0, "attackSpeed": 0, "damage": 0, "splash": 0, "swing": 0, "projectileCount": 0, "projectileSpeed": 0, "pickupRange": 2.2 }
+      "color": "player", "baseMoveSpeed": 4.0, "basePickupRange": 2.2, "startingItems": ["excalibur"],
+      "baseStats": { "maxHp": 10, "regen": 0, "defense": 0, "moveSpeed": 0, "attackSpeed": 0, "damage": 0, "splash": 0, "swing": 0, "projectileCount": 0, "projectileSpeed": 0, "pickupRange": 0 }
     },
     {
       "id": "ranger", "name": "Ranger", "description": "Starts with Longbow.",
-      "color": "player", "baseMoveSpeed": 4.0, "startingItems": ["longbow"],
-      "baseStats": { "maxHp": 10, "regen": 0, "defense": 0, "moveSpeed": 0, "attackSpeed": 0, "damage": 0, "splash": 0, "swing": 0, "projectileCount": 0, "projectileSpeed": 0, "pickupRange": 2.2 }
+      "color": "player", "baseMoveSpeed": 4.0, "basePickupRange": 2.2, "startingItems": ["longbow"],
+      "baseStats": { "maxHp": 10, "regen": 0, "defense": 0, "moveSpeed": 0, "attackSpeed": 0, "damage": 0, "splash": 0, "swing": 0, "projectileCount": 0, "projectileSpeed": 0, "pickupRange": 0 }
     },
     {
       "id": "cleric", "name": "Cleric", "description": "Starts with Smite.",
-      "color": "player", "baseMoveSpeed": 4.0, "startingItems": ["smite"],
-      "baseStats": { "maxHp": 10, "regen": 0, "defense": 0, "moveSpeed": 0, "attackSpeed": 0, "damage": 0, "splash": 0, "swing": 0, "projectileCount": 0, "projectileSpeed": 0, "pickupRange": 2.2 }
+      "color": "player", "baseMoveSpeed": 4.0, "basePickupRange": 2.2, "startingItems": ["smite"],
+      "baseStats": { "maxHp": 10, "regen": 0, "defense": 0, "moveSpeed": 0, "attackSpeed": 0, "damage": 0, "splash": 0, "swing": 0, "projectileCount": 0, "projectileSpeed": 0, "pickupRange": 0 }
     },
     {
       "id": "twin", "name": "Twin", "description": "Starts with Doppelganger.",
-      "color": "player", "baseMoveSpeed": 4.0, "startingItems": ["doppelganger"],
-      "baseStats": { "maxHp": 10, "regen": 0, "defense": 0, "moveSpeed": 0, "attackSpeed": 0, "damage": 0, "splash": 0, "swing": 0, "projectileCount": 0, "projectileSpeed": 0, "pickupRange": 2.2 }
+      "color": "player", "baseMoveSpeed": 4.0, "basePickupRange": 2.2, "startingItems": ["doppelganger"],
+      "baseStats": { "maxHp": 10, "regen": 0, "defense": 0, "moveSpeed": 0, "attackSpeed": 0, "damage": 0, "splash": 0, "swing": 0, "projectileCount": 0, "projectileSpeed": 0, "pickupRange": 0 }
     }
   ]
 }

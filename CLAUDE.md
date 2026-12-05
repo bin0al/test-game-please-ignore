@@ -24,7 +24,7 @@ Content format reference: `docs/content-schema.md` (keep it in sync with the eng
 - Local dev: `npm run dev` (browser-sync with live reload on port 3000).
 - `js/`: `main` boot, `game` state machine and run setup, `data` loading and validation,
   `items` upgrade paths and final attack params, `combat` attacks/projectiles/damage/triggers,
-  `enemies`, `summons`, `player`, `person` (character model), `pickups` (XP), `map`,
+  `enemies`, `summons`, `player`, `person` (character model), `pickups` (XP gems and item drops), `map`,
   `spatial`, `fx`, `ui`, `input`, `save`, `color` (OKHSL/OKHSV).
 - Debug keys: L = instant level-up, G = god mode. `window.game` is exposed for console poking.
 
@@ -42,7 +42,7 @@ Content format reference: `docs/content-schema.md` (keep it in sync with the eng
 - Spatial hashing for collisions; enemies path around walls with a BFS flow field.
 
 ## Data-driven content
-- Weapons, passives, characters, enemies, statuses, levels and stats are JSON in `data/`.
+- Weapons, passives, characters, enemies, statuses, drops, levels and stats are JSON in `data/`.
   Maps are PNGs read pixel by pixel through each level's color legend.
 - Weapons and passives share one schema: forms (with `extends`), attacks (pattern + params),
   triggers (event + conditions + effects), and an upgrade tree where each level-up branch

@@ -1,8 +1,52 @@
-// XP gems: dropped by enemies, merge with nearby gems, fly to the player inside pickup range.
+// Things the player collects by walking near them.
+// Gems: XP dropped by every enemy; nearby gems merge, and their color follows their value.
+// Drops: rare item pickups (food, buffs, black hole) rolled from data/drops.json.
+// Both are pulled in once inside the player's pickup range.
 import * as THREE from 'three';
 import { SpatialHash } from './spatial.js';
+import { okhsl } from './color.js';
 
 const MAX_GEMS = 800;
+const PULL_ACCEL = 30; // flying pickups speed up so a Black Hole can reel in the whole map
+
+/** Pickup range in world units: the character's base range scaled by the Pickup Range stat. */
+export const pickupRange = g => g.character.basePickupRange * Math.max(0.1, 1 + g.player.stats.pickupRange);
+
+/** Moves a flying pickup toward the player. Returns true once it is close enough to collect. */
+function fly(g, o, dt) {
+  const pl = g.player, cfg = g.data.game.gems;
+  const dx = pl.x - o.x, dy = pl.y - o.y, d = Math.hypot(dx, dy);
+  o.flyTime += dt;
+  const step = Math.min(d, (cfg.flySpeed + PULL_ACCEL * o.flyTime) * dt);
+  o.x += dx / (d || 1) * step; o.y += dy / (d || 1) * step;
+  return d < cfg.collectRadius;
+}
+
+/**
+ * Color table from smallColor to largeColor through OKHSL, going around the hue circle the way
+ * that passes colorHueVia. Hue, saturation and lightness all move together.
+ */
+function gemColorRamp(data, steps = 64) {
+  const cfg = data.game.gems;
+  const a = data.colors[cfg.smallColor ?? 'xp'], b = data.colors[cfg.largeColor ?? 'xpLarge'];
+  const out = [];
+  if (!a?.spec?.okhsl || !b?.spec?.okhsl) {
+    for (let i = 0; i <= steps; i++) out.push(a.three.clone().lerp(b.three, i / steps));
+    return out;
+  }
+  const [h0, s0, l0] = a.spec.okhsl, [h1, s1, l1] = b.spec.okhsl;
+  const up = ((h1 - h0) % 360 + 360) % 360; // degrees going up the hue circle
+  let dh = up - 360;                        // otherwise go down
+  if (cfg.colorHueVia != null) {
+    if ((((cfg.colorHueVia - h0) % 360 + 360) % 360) <= up) dh = up;
+  } else if (up <= 180) dh = up;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const rgb = okhsl(((h0 + dh * t) % 360 + 360) % 360, s0 + (s1 - s0) * t, l0 + (l1 - l0) * t);
+    out.push(new THREE.Color().setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace));
+  }
+  return out;
+}
 
 export class Gems {
   constructor(g) {
@@ -12,15 +56,15 @@ export class Gems {
     this.mergeTimer = 0;
     const geo = new THREE.OctahedronGeometry(0.13);
     geo.scale(1, 1.7, 1);
-    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ emissive: 0x111111 }), MAX_GEMS);
+    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ flatShading: true }), MAX_GEMS);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0, new THREE.Color());
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
     g.scene.add(this.mesh);
-    this.small = g.data.color('xp').three;
-    this.large = g.data.color('xpLarge').three;
-    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color(); this._y = new THREE.Vector3(0, 1, 0);
+    this.ramp = gemColorRamp(g.data);
+    this.logLarge = Math.log(Math.max(2, g.data.game.gems.largeAtValue ?? 32));
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._y = new THREE.Vector3(0, 1, 0);
   }
 
   reset() { this.list = []; }
@@ -33,22 +77,20 @@ export class Gems {
       best.value += value;
       return;
     }
-    this.list.push({ x, y, value, radius: 0.15, flying: false, dead: false, spin: this.g.rng() * 6 });
+    this.list.push({ x, y, value, flying: false, flyTime: 0, dead: false, spin: this.g.rng() * 6 });
   }
 
+  /** Pull every gem on the map toward the player. */
+  collectAll() { for (const gem of this.list) gem.flying = true; }
+
   update(dt) {
-    const g = this.g, pl = g.player, cfg = g.data.game.gems;
+    const g = this.g, pl = g.player;
     this.mergeTimer -= dt;
-    if (this.mergeTimer <= 0) { this.mergeTimer = 0.5; this.merge(cfg.mergeRadius); }
-    const range = pl.stats.pickupRange;
+    if (this.mergeTimer <= 0) { this.mergeTimer = 0.5; this.merge(g.data.game.gems.mergeRadius); }
+    const r2 = pickupRange(g) ** 2;
     for (const gem of this.list) {
-      const dx = pl.x - gem.x, dy = pl.y - gem.y, d = Math.hypot(dx, dy);
-      if (!gem.flying && d < range) gem.flying = true;
-      if (gem.flying) {
-        const step = Math.min(d, cfg.flySpeed * dt);
-        gem.x += dx / (d || 1) * step; gem.y += dy / (d || 1) * step;
-        if (d < cfg.collectRadius) { gem.dead = true; g.gainXp(gem.value); }
-      }
+      if (!gem.flying && (pl.x - gem.x) ** 2 + (pl.y - gem.y) ** 2 < r2) gem.flying = true;
+      if (gem.flying && fly(g, gem, dt)) { gem.dead = true; g.gainXp(gem.value); }
     }
     this.list = this.list.filter(gem => !gem.dead);
   }
@@ -72,7 +114,7 @@ export class Gems {
   }
 
   render() {
-    const t = this.g.time;
+    const t = this.g.time, last = this.ramp.length - 1;
     let n = 0;
     for (const gem of this.list) {
       const size = Math.min(2.6, 1 + Math.log2(gem.value) * 0.35);
@@ -81,11 +123,168 @@ export class Gems {
       this._s.setScalar(size);
       this._m.compose(this._p, this._q, this._s);
       this.mesh.setMatrixAt(n, this._m);
-      this.mesh.setColorAt(n, this._c.copy(this.small).lerp(this.large, Math.min(1, Math.log2(gem.value) / 5)));
+      const k = Math.min(1, Math.max(0, Math.log(gem.value) / this.logLarge));
+      this.mesh.setColorAt(n, this.ramp[Math.round(k * last)]);
       n++;
     }
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
+}
+
+// ---------- Item drops ----------
+
+/** Low-poly models for drops, built from shared geometry. `color` is the pickup's palette color. */
+const MODELS = {
+  burger(part, color, dark) {
+    return [
+      part(new THREE.CylinderGeometry(0.26, 0.24, 0.08, 10), color, 0, 0.04),
+      part(new THREE.CylinderGeometry(0.28, 0.28, 0.07, 10), dark, 0, 0.115),
+      part(new THREE.SphereGeometry(0.27, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2), color, 0, 0.15, [1, 0.55, 1]),
+    ];
+  },
+  blackHole(part, color, dark) {
+    return [
+      part(new THREE.IcosahedronGeometry(0.2, 1), dark, 0, 0.1),
+      part(new THREE.TorusGeometry(0.3, 0.04, 4, 16), color, 0, 0.1, [1, 1, 1], [Math.PI / 2 - 0.35, 0, 0]),
+    ];
+  },
+  can(part, color, dark) {
+    return [
+      part(new THREE.CylinderGeometry(0.14, 0.14, 0.36, 10), color, 0, 0.18),
+      part(new THREE.CylinderGeometry(0.11, 0.14, 0.05, 10), dark, 0, 0.385),
+    ];
+  },
+  badge(part, color) {
+    const shape = new THREE.Shape();
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.16 : 0.3;
+      shape[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false });
+    geo.translate(0, 0, -0.03);
+    return [part(geo, color, 0, 0.3)];
+  },
+};
+
+export class Drops {
+  constructor(g) {
+    this.g = g;
+    this.list = [];
+    this.defs = g.data.drops;
+    this.materials = new Map();
+    this.shadowGeo = new THREE.CircleGeometry(0.4, 12);
+    this.shadowMat = new THREE.MeshBasicMaterial({ color: g.data.color('shadow').three, transparent: true, opacity: 0.45, depthWrite: false });
+    this.glowColor = g.data.color('drop.glow').three;
+    this.templates = {};
+  }
+
+  material(color) {
+    const key = color.getHexString();
+    if (!this.materials.has(key)) this.materials.set(key, new THREE.MeshLambertMaterial({ color, flatShading: true }));
+    return this.materials.get(key);
+  }
+
+  /** Builds the scene object for one pickup. Each pickup type is built once, then cloned (clones share geometry). */
+  build(id, def) {
+    let template = this.templates[id];
+    if (!template) {
+      const color = this.g.data.color(def.color).three;
+      const dark = color.clone().multiplyScalar(0.35);
+      const part = (geo, c, x, y, scale = [1, 1, 1], rot = [0, 0, 0]) => {
+        const mesh = new THREE.Mesh(geo, this.material(c));
+        mesh.position.set(x, y, 0); mesh.scale.set(...scale); mesh.rotation.set(...rot);
+        return mesh;
+      };
+      template = this.templates[id] = new THREE.Group();
+      for (const m of (MODELS[def.model] ?? MODELS.can)(part, color, dark)) template.add(m);
+    }
+    const group = new THREE.Group(), spinner = template.clone();
+    spinner.scale.setScalar(1.4);
+    const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.012;
+    group.add(shadow, spinner);
+    this.g.scene.add(group);
+    return { group, spinner };
+  }
+
+  /** Rolls the drop table for a dead enemy. */
+  onEnemyKilled(e) {
+    const chance = e.def.dropChance ?? 0;
+    if (!chance || this.g.rng() >= chance) return;
+    let rolls = 1, made = 0;
+    const max = this.defs.maxPerKill ?? 8;
+    while (rolls > 0 && made < max) {
+      rolls--;
+      const entry = this.pick();
+      if (entry.rollAgain) rolls += entry.rollAgain;
+      else { this.spawn(entry.pickup, e.x, e.y, made); made++; }
+    }
+  }
+
+  pick() {
+    const table = this.defs.table;
+    let r = this.g.rng() * table.reduce((s, t) => s + t.weight, 0);
+    for (const t of table) { r -= t.weight; if (r < 0) return t; }
+    return table[table.length - 1];
+  }
+
+  spawn(id, x, y, index = 0) {
+    const def = this.defs.pickups[id];
+    if (!def || this.list.length >= (this.defs.maxOnMap ?? 80)) return;
+    // Extra drops from one kill fan out so they don't stack on one spot.
+    const o = { id, def, x, y, flying: false, flyTime: 0, dead: false, phase: this.g.rng() * 6 };
+    if (index > 0) {
+      const a = this.g.rng() * Math.PI * 2, r = 0.5 + 0.25 * Math.sqrt(index);
+      o.x += Math.cos(a) * r; o.y += Math.sin(a) * r;
+      this.g.map.collide(o, 0.2);
+    }
+    Object.assign(o, this.build(id, def));
+    this.list.push(o);
+  }
+
+  /** Pull every drop on the map toward the player. */
+  collectAll() { for (const o of this.list) o.flying = true; }
+
+  update(dt) {
+    const g = this.g, pl = g.player;
+    const r2 = pickupRange(g) ** 2;
+    for (const o of this.list) {
+      if (o.dead) continue;
+      if (!o.flying && (pl.x - o.x) ** 2 + (pl.y - o.y) ** 2 < r2) o.flying = true;
+      if (o.flying && fly(g, o, dt)) { o.dead = true; this.collect(o); }
+    }
+    for (const o of this.list) if (o.dead) g.scene.remove(o.group);
+    this.list = this.list.filter(o => !o.dead);
+  }
+
+  collect(o) {
+    const g = this.g, pl = g.player;
+    const lines = [];
+    for (const e of o.def.effects ?? []) {
+      switch (e.type) {
+        case 'heal': pl.heal(e.amount); lines.push(`+${e.amount} HP`); break;
+        case 'healPercent': pl.heal(pl.stats.maxHp * e.percent); break;
+        case 'buff':
+          g.addBuff({ key: `drop:${o.id}:${e.stat}`, stat: e.stat, value: e.value, duration: e.durationSeconds, onReapply: e.onReapply });
+          lines.push(`${g.formatStat(e.stat, e.value)} for ${e.durationSeconds}s`);
+          break;
+        case 'collectAll': g.gems.collectAll(); this.collectAll(); break;
+      }
+    }
+    g.hud.toast(lines.length ? `${o.def.name}: ${lines.join(', ')}` : o.def.name);
+    g.fx.ring(pl.x, pl.y, 1.3, this.glowColor, 0.35);
+  }
+
+  render() {
+    const t = this.g.time;
+    for (const o of this.list) {
+      o.group.position.set(o.x, 0, o.y);
+      o.spinner.position.y = 0.12 + Math.sin(t * 3 + o.phase) * 0.06;
+      o.spinner.rotation.y = t * 1.6 + o.phase;
+    }
+  }
+
+  dispose() { for (const o of this.list) this.g.scene.remove(o.group); this.list = []; }
 }

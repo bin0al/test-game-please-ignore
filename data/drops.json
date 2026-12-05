@@ -1,0 +1,30 @@
+{
+  "_comment": "Item drops. When an enemy dies it rolls its dropChance (enemies.json); on success one entry of `table` is picked by weight. `rollAgain` entries pick that many more times instead of dropping anything themselves (they can chain).",
+  "maxPerKill": 8,
+  "maxOnMap": 80,
+  "table": [
+    { "pickup": "fastFood",      "weight": 75 },
+    { "pickup": "blackHole",     "weight": 5 },
+    { "pickup": "energyDrink",   "weight": 7.5 },
+    { "pickup": "sheriffsBadge", "weight": 7.5 },
+    { "name": "Double Drops", "rollAgain": 2, "weight": 5 }
+  ],
+  "pickups": {
+    "fastFood": {
+      "name": "Fast Food", "model": "burger", "color": "drop.food",
+      "effects": [ { "type": "heal", "amount": 5 } ]
+    },
+    "blackHole": {
+      "name": "Black Hole", "model": "blackHole", "color": "drop.blackHole",
+      "effects": [ { "type": "collectAll" } ]
+    },
+    "energyDrink": {
+      "name": "Energy Drink", "model": "can", "color": "drop.energy",
+      "effects": [ { "type": "buff", "stat": "attackSpeed", "value": 0.5, "durationSeconds": 10 } ]
+    },
+    "sheriffsBadge": {
+      "name": "Sheriff's Badge", "model": "badge", "color": "drop.badge",
+      "effects": [ { "type": "buff", "stat": "damage", "value": 0.5, "durationSeconds": 10 } ]
+    }
+  }
+}

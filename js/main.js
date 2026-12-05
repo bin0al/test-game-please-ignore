@@ -19,7 +19,7 @@ async function boot() {
   const input = new Input(renderer.domElement, {
     base: document.getElementById('joy-base'),
     knob: document.getElementById('joy-knob'),
-  });
+  }, data.game.touch);
   const game = new Game(data, renderer, input, {
     menu: document.getElementById('menu'),
     hud: document.getElementById('hud'),

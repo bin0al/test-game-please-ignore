@@ -5,12 +5,13 @@ prints problems to the browser console as `[content]` warnings (a note in the co
 
 | File | What it holds |
 |---|---|
-| `game.json` | Item slots, level-up choices, rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), XP curve, trigger depth limit, camera, debug keys |
+| `game.json` | Item slots, level-up choices, rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), XP curve, XP gems, touch steering, trigger depth limit, camera, debug keys |
 | `stats.json` | Player stats and how each one changes attacks |
 | `palette.json` | Named colors in okhsl `[hue°, saturation, lightness]` |
 | `statuses.json` | Status effects (poison, burn) |
-| `enemies.json` | Enemy types |
-| `characters.json` | Playable characters, base stats, starting items |
+| `enemies.json` | Enemy types, including `dropChance` (0–1) for item drops |
+| `drops.json` | Item drops: the drop table and what each pickup does |
+| `characters.json` | Playable characters, base stats, `baseMoveSpeed`, `basePickupRange`, starting items |
 | `levels/<id>.json` | Map image, color legend, tile types, spawn timeline |
 | `maps/<id>.png` | One pixel per tile, read through the level's legend |
 | `items/index.json` | List of item files to load |
@@ -36,7 +37,8 @@ prints problems to the browser console as `[content]` warnings (a note in the co
 `format` is `percent` (stored as a fraction, 0.1 = 10%), `number` or `perMinute`.
 `affectsAttacks` says which attack param a stat changes, with `op` `add`, `percent` or `divide`,
 optionally only for attacks carrying `requiresTag`. Stats without it (HP, Regen, Defense, Move
-Speed, Pickup Range) apply to the player directly.
+Speed, Pickup Range) apply to the player directly. Move Speed and Pickup Range are percent bonuses
+on the character's `baseMoveSpeed` and `basePickupRange`.
 
 ## Items (`items/<id>.json`)
 
@@ -142,6 +144,37 @@ at their `durationSeconds` values for the rest of the run.
 
 Colors missing from the legend are treated as walls. Spawn rates ramp linearly between their start
 and end values. Enemies spawn just off-screen, on tiles reachable from the player.
+
+## Drops (`drops.json`)
+
+When an enemy dies it rolls its `dropChance`. On success, one entry of `table` is picked by
+`weight` (weights don't need to add up to 100). An entry either names a `pickup`, or has
+`rollAgain: n`, which picks n more times instead of dropping anything (so Double Drops can chain).
+`maxPerKill` caps how many drops one kill can make; `maxOnMap` caps drops lying around.
+
+```json
+"energyDrink": { "name": "Energy Drink", "model": "can", "color": "drop.energy",
+  "effects": [ { "type": "buff", "stat": "attackSpeed", "value": 0.5, "durationSeconds": 10 } ] }
+```
+
+`model` is one of the low-poly models built in `js/pickups.js` (`burger`, `blackHole`, `can`,
+`badge`). Effects: `heal` (`amount`), `healPercent` (`percent`), `buff` (`stat`, `value`,
+`durationSeconds`, `onReapply`), `collectAll` (pulls every gem and drop on the map to the player).
+Drops are pulled in by the same pickup range as XP.
+
+## XP gems (`game.json` → `gems`)
+
+Gems merge when they lie within `mergeRadius`. Their color runs from `smallColor` (value 1) to
+`largeColor` (value `largeAtValue` and up) on a log scale, blending hue, saturation and lightness in
+OKHSL. `colorHueVia` picks which way round the hue circle the blend goes: the way that passes
+that hue (160 = through green).
+
+## Touch steering (`game.json` → `touch`)
+
+The joystick's center trails the finger by at most `steerRadiusPx`, so steering follows finger
+movement rather than where the touch began. Moving back more than the radius reverses direction.
+Smaller values reverse faster; larger values give more room for slow, partial-speed movement.
+`deadzonePx` is the distance from the center that counts as standing still.
 
 ## Debug keys (`game.json` → `debug`)
 
