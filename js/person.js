@@ -47,26 +47,46 @@ function writeTube(tube, a, c, b) {
 
 const v = (x, y, z) => new THREE.Vector3(x, y, z);
 
-export function createPerson(color, shadowColor) {
+/**
+ * opts: { skin, torso, arms, legs, hands, shadow } colors (THREE.Color). Missing parts use `skin`.
+ * Returns attachment groups so units can add hats, robes and held items:
+ *   attach.head (head center), attach.torso (chest), attach.back, attach.handR, attach.handL, attach.root (feet).
+ * Poses: model.pose = 'walk' | 'tpose' | 'pray' | 'aim' | 'cast'. model.castTime > 0 raises the right arm briefly.
+ */
+export function createPerson(opts) {
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
-  const material = new THREE.MeshLambertMaterial({ color, emissive: 0x000000, transparent: true });
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), material);
+  const materials = [];
+  const mk = c => { const m = new THREE.MeshLambertMaterial({ color: c, emissive: 0x000000, transparent: true, flatShading: true }); materials.push(m); return m; };
+  const skinM = mk(opts.skin);
+  const torsoM = opts.torso ? mk(opts.torso) : skinM;
+  const armM = opts.arms ? mk(opts.arms) : torsoM;
+  const legM = opts.legs ? mk(opts.legs) : torsoM;
+  const handM = opts.hands ? mk(opts.hands) : skinM;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8), skinM);
   head.position.y = 1.08;
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.3, 4, 10), material);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.3, 4, 10), torsoM);
   torso.position.y = 0.68;
   body.add(head, torso);
 
+  const attach = { head: new THREE.Group(), torso: new THREE.Group(), back: new THREE.Group(), handR: new THREE.Group(), handL: new THREE.Group(), root: new THREE.Group() };
+  attach.head.position.y = 1.08;
+  attach.torso.position.y = 0.68;
+  attach.back.position.set(0, 0.74, -0.16);
+  body.add(attach.head, attach.torso, attach.back, attach.handR, attach.handL);
+  group.add(attach.root);
+
   const limbs = ['armL', 'armR', 'legL', 'legR'].map(name => {
-    const t = makeTube(name.startsWith('arm') ? 0.05 : 0.06);
-    const mesh = new THREE.Mesh(t.geo, material);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(t.radius * 1.15, 8, 6), material);
+    const isArm = name.startsWith('arm');
+    const t = makeTube(isArm ? 0.05 : 0.06);
+    const mesh = new THREE.Mesh(t.geo, isArm ? armM : legM);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(t.radius * 1.15, 8, 6), isArm ? handM : legM);
     body.add(mesh, cap);
-    return { name, tube: t, cap };
+    return { name, tube: t, cap, isArm, side: name.endsWith('L') ? 1 : -1 };
   });
 
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.38, 20), new THREE.MeshBasicMaterial({ color: shadowColor, transparent: true, opacity: 0.45, depthWrite: false }));
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.38, 20), new THREE.MeshBasicMaterial({ color: opts.shadow, transparent: true, opacity: 0.45, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.012;
   group.add(shadow);
@@ -74,21 +94,30 @@ export function createPerson(color, shadowColor) {
   let phase = 0, stride = 0;
   const a = v(0, 0, 0), c = v(0, 0, 0), b = v(0, 0, 0);
 
-  return {
-    group, material, body, shadow,
-    /** speed01: 0 idle .. 1 full run. hover lifts the body (for floating summons). */
+  const model = {
+    group, body, head, torso, shadow, attach, materials, pose: 'walk', castTime: 0,
+    /** speed01: 0 idle .. 1 full run. hover lifts the body (for floating units). */
     update(dt, speed01, moveSpeed, hover = 0) {
       stride += (speed01 - stride) * Math.min(1, dt * 10);
       phase += dt * (3 + moveSpeed * 2.2) * (stride > 0.05 ? 1 : 0.3);
+      model.castTime -= dt;
       const s = Math.sin(phase) * stride, bob = Math.abs(Math.cos(phase)) * 0.06 * stride;
       body.position.y = hover + bob + (hover ? Math.sin(phase * 0.7) * 0.05 : 0);
       for (const limb of limbs) {
-        const side = limb.name.endsWith('L') ? 1 : -1;
-        const swing = limb.name.startsWith('arm') ? -s * side : s * side;
-        if (limb.name.startsWith('arm')) {
+        const side = limb.side;
+        const swing = limb.isArm ? -s * side : s * side;
+        if (limb.isArm) {
           a.set(0.2 * side, 0.86, 0);
-          b.set(0.27 * side, 0.46 + Math.abs(swing) * 0.06, swing * 0.22);
-          c.set(0.29 * side, 0.68, swing * 0.05 - 0.06);
+          const pose = side < 0 && model.castTime > 0 ? 'cast' : model.pose;
+          if (pose === 'tpose') { b.set(0.62 * side, 0.88, 0); c.set(0.42 * side, 0.9, 0); }
+          else if (pose === 'pray') { b.set(0.03 * side, 0.82, 0.22); c.set(0.2 * side, 0.7, 0.16); }
+          else if (pose === 'aim' && side < 0) { b.set(-0.12, 0.84, 0.42); c.set(-0.2, 0.8, 0.2); }
+          else if (pose === 'aim') { b.set(0.02, 0.8, 0.32); c.set(0.2, 0.72, 0.18); }
+          else if (pose === 'cast') { b.set(0.22 * side, 1.34, 0.12); c.set(0.3 * side, 1.08, 0.06); }
+          else {
+            b.set(0.27 * side, 0.46 + Math.abs(swing) * 0.06, swing * 0.22);
+            c.set(0.29 * side, 0.68, swing * 0.05 - 0.06);
+          }
         } else {
           const lift = Math.max(0, -swing) * 0.16;
           a.set(0.09 * side, 0.52, 0);
@@ -97,12 +126,17 @@ export function createPerson(color, shadowColor) {
         }
         writeTube(limb.tube, a, c, b);
         limb.cap.position.copy(b);
+        if (limb.isArm) (side > 0 ? attach.handL : attach.handR).position.copy(b);
       }
     },
+    /** 0..1 red flash for damage, using emissive so per-part colors are kept. */
+    setFlash(color, amount) { for (const m of materials) m.emissive.copy(color).multiplyScalar(amount); },
+    setOpacity(o) { for (const m of materials) m.opacity = o; },
     dispose() {
       group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
-      material.dispose();
+      for (const m of materials) m.dispose();
       shadow.material.dispose();
     },
   };
+  return model;
 }

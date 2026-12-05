@@ -1,15 +1,34 @@
 {
   "startingLevel": "demo",
-  "itemSlots": { "weapon": 4, "passive": 4 },
   "levelUpChoices": 3,
-  "levelUpRerolls": { "unlimited": true, "perRun": 3 },
-  "xpCurve": { "firstLevel": 5, "increasePerLevel": 6 },
-  "maxTriggerDepth": 4,
-  "playerInvulnerabilitySeconds": 0.6,
-  "summonInvulnerabilitySeconds": 0.5,
-  "camera": { "viewHeight": 20, "pitchDegrees": 55 },
-  "gems": { "mergeRadius": 1.0, "collectRadius": 0.45, "flySpeed": 14, "smallColor": "xp", "largeColor": "xpLarge", "largeAtValue": 32, "colorHueVia": 160 },
-  "touch": { "steerRadiusPx": 30, "deadzonePx": 4 },
-  "levelUpFallback": { "name": "Bandage", "description": "Restore 3 HP.", "heal": 3 },
-  "debug": { "instantLevelUpKey": "KeyL", "godModeKey": "KeyG" }
+  "levelUpRerolls": {
+    "unlimited": true,
+    "perRun": 3
+  },
+  "pickupRange": 2.6,
+  "xpCurve": {
+    "firstLevel": 5,
+    "increasePerLevel": 6
+  },
+  "camera": {
+    "viewHeight": 20,
+    "pitchDegrees": 55
+  },
+  "gems": {
+    "mergeRadius": 1.0,
+    "collectRadius": 0.45,
+    "flySpeed": 14,
+    "smallColor": "xp",
+    "largeColor": "xpLarge",
+    "largeAtValue": 32,
+    "colorHueVia": 160
+  },
+  "touch": {
+    "steerRadiusPx": 30,
+    "deadzonePx": 4
+  },
+  "debug": {
+    "instantLevelUpKey": "KeyL",
+    "godModeKey": "KeyG"
+  }
 }

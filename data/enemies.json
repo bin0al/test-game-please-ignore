@@ -3,6 +3,6 @@
     { "id": "drifter",  "name": "Drifter",  "shape": "octahedron", "color": "enemy.drifter",  "hp": 3,  "moveSpeed": 1.8, "armor": 0, "size": 0.42, "damage": 1, "xp": 1, "dropChance": 0.01 },
     { "id": "skitter",  "name": "Skitter",  "shape": "torus",      "color": "enemy.skitter",  "hp": 2,  "moveSpeed": 2.8, "armor": 0, "size": 0.36, "damage": 1, "xp": 1, "dropChance": 0.01 },
     { "id": "brick",    "name": "Brick",    "shape": "cube",       "color": "enemy.brick",    "hp": 9,  "moveSpeed": 1.3, "armor": 1, "size": 0.55, "damage": 2, "xp": 3, "dropChance": 0.04 },
-    { "id": "monolith", "name": "Monolith", "shape": "octahedron", "color": "enemy.monolith", "hp": 45, "moveSpeed": 1.4, "armor": 1, "size": 1.0,  "damage": 3, "xp": 15, "dropChance": 0.35 }
+    { "id": "monolith", "name": "Monolith", "shape": "octahedron", "color": "enemy.monolith", "hp": 45, "moveSpeed": 1.4, "armor": 1, "size": 1.0,  "damage": 3, "xp": 15, "dropChance": 0.35, "boss": true }
   ]
 }

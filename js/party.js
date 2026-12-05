@@ -1,0 +1,294 @@
+// The party: up to `MAX_PARTY` recruited units that move together around a leader point the
+// player steers. Each unit has its own HP, level, buffs and attack. The run ends when the last
+// unit falls. Tag counts (unique units per tag) drive the synergies in tags.js.
+import * as THREE from 'three';
+import { computeMods } from './tags.js';
+
+export const MAX_PARTY = 7;
+export const MAX_LEVEL = 5;
+const LEVEL_DAMAGE = 0.3, LEVEL_HP = 0.2;
+const PARTY_SPEED = 4;
+const UNIT_INVULN = 0.5;
+// Formation slots around the leader: center, then a ring.
+const SLOTS = [[0, 0], ...Array.from({ length: 6 }, (_, i) => [Math.cos(i / 6 * Math.PI * 2 + Math.PI / 2) * 1.05, Math.sin(i / 6 * Math.PI * 2 + Math.PI / 2) * 1.05])];
+
+export class Unit {
+  constructor(g, def, x, y) {
+    this.g = g; this.def = def;
+    this.x = x; this.y = y;
+    this.level = 1;
+    this.alive = true;
+    this.facing = Math.PI / 2;
+    this.radius = 0.32 * (def.scale ?? 1);
+    this.buffs = [];
+    this.dots = [];     // burns from the Combat Medic: { dps, remaining, tick }
+    this.hots = [];     // heals over time: { perSecond, remaining }
+    this.invuln = 0; this.flash = 0;
+    this.timer = 0.4 + g.rng() * 0.4;
+    this.ammo = def.magazine?.size ?? 0;
+    this.reloadLeft = 0;
+    this.state = {};    // free space for each unit's own logic
+    this.src = { unit: this };
+    this.hp = this.maxHp;
+    this.model = def.model(g);
+    this.model.group.scale.setScalar(def.scale ?? 1);
+    g.scene.add(this.model.group);
+    def.init?.(this, g.combat);
+  }
+
+  get name() { return this.def.name; }
+  hasTag(t) { return this.def.tags.includes(t); }
+  get mods() { return this.g.party.mods; }
+
+  get maxHp() {
+    const m = this.g.party?.mods;
+    return this.def.hp * (1 + LEVEL_HP * (this.level - 1) + (m && this.hasTag('interdimensional') ? m.interdimensionalHp : 0));
+  }
+
+  buffTotal(stat) { let v = 0; for (const b of this.buffs) if (b.stat === stat) v += b.value; return v; }
+  enchant(type) { return this.buffs.find(b => b.stat === 'enchant' && b.enchant === type); }
+  statsChanged() { this.g.party.statsDirty = true; }
+
+  /** All damage percent bonuses, added together. */
+  damageMult() {
+    const m = this.mods, g = this.g;
+    return Math.max(0.1, 1 + LEVEL_DAMAGE * (this.level - 1) + this.buffTotal('damage') + g.partyBonus.damage + g.partyBuffTotal('damage')
+      + (this.hasTag('arcane') ? m.arcaneDamage : 0) + (this.hasTag('interdimensional') ? m.interdimensionalDamage : 0));
+  }
+  dmg(base) { return base * this.damageMult(); }
+  /** For non-damage magnitudes (heals, buff sizes): grows with level only. */
+  power(base) { return base * (1 + LEVEL_DAMAGE * (this.level - 1)); }
+  attackSpeed() {
+    const m = this.mods, g = this.g;
+    return this.buffTotal('attackSpeed') + m.attackSpeed + g.partyBonus.attackSpeed + g.partyBuffTotal('attackSpeed') + (this.hasTag('arcane') ? m.arcaneAttackSpeed : 0);
+  }
+  cooldown(base) { return base / Math.max(0.2, 1 + this.attackSpeed()); }
+  range(base) { return base === Infinity ? base : base * (1 + this.mods.range); }
+  reloadTime() { return this.def.magazine.reloadSeconds * Math.max(0.05, 1 + (this.hasTag('ballistic') ? this.mods.ballisticReload : 0)); }
+
+  takeDamage(raw, { ignoreInvuln = false, fromEnemy = true } = {}) {
+    if (!this.alive || (!ignoreInvuln && this.invuln > 0) || this.g.godMode) return;
+    let dmg = raw * Math.max(0, 1 + this.buffTotal('vulnerability'));
+    if (dmg > 1) dmg = Math.max(1, dmg - (this.def.defense ?? 0));
+    this.hp -= dmg;
+    if (fromEnemy) { this.invuln = UNIT_INVULN; this.flash = 0.15; }
+    if (fromEnemy && this.mods.hitResetsCooldown) { this.timer = 0; this.reloadLeft = Math.min(this.reloadLeft, 0.001); }
+    if (this.hp <= 0) this.g.party.onUnitDown(this);
+  }
+
+  cleanse() {
+    const before = this.buffs.length;
+    this.buffs = this.buffs.filter(b => !b.debuff);
+    if (this.buffs.length !== before) this.statsChanged();
+    this.dots = [];
+  }
+
+  update(dt, moving) {
+    const g = this.g, k = g.combat;
+    this.invuln -= dt; this.flash -= dt; this.aimTime = (this.aimTime ?? 0) - dt;
+    // Buffs, damage and healing over time
+    let changed = false;
+    for (const b of this.buffs) if (b.remaining !== Infinity) { b.remaining -= dt; if (b.remaining <= 0) changed = true; }
+    if (changed) { this.buffs = this.buffs.filter(b => b.remaining > 0); this.statsChanged(); }
+    for (const d of this.dots) {
+      d.remaining -= dt; d.tick -= dt;
+      if (d.tick <= 0) { d.tick += 0.5; this.takeDamage(d.dps * 0.5, { ignoreInvuln: true, fromEnemy: false }); }
+    }
+    this.dots = this.dots.filter(d => d.remaining > 0);
+    for (const h of this.hots) { h.remaining -= dt; k.heal(this, h.perSecond * dt, { silent: true }); }
+    this.hots = this.hots.filter(h => h.remaining > 0);
+    if (this.mods.regenPerMinute) k.heal(this, this.mods.regenPerMinute / 60 * dt, { silent: true });
+    if (!this.alive) return;
+
+    // Attack loop: def.update for fully custom units, else cooldown + optional magazine.
+    if (this.def.update) this.def.update(this, k, dt);
+    if (this.def.attack) {
+      const mag = this.def.magazine;
+      if (mag && this.reloadLeft > 0) {
+        this.reloadLeft -= dt;
+        if (this.reloadLeft <= 0) this.ammo = mag.size;
+      } else {
+        this.timer -= dt;
+        if (this.timer <= 0) {
+          const fired = this.def.attack(this, k);
+          if (fired) {
+            this.timer = this.cooldown(this.def.cooldown);
+            if (this.def.castPose !== false) this.model.castTime = 0.25;
+            if (mag && --this.ammo <= 0) this.reloadLeft = this.reloadTime();
+          } else this.timer = 0.08;
+        }
+      }
+    }
+    this.render(dt, moving);
+  }
+
+  render(dt, moving) {
+    const m = this.model;
+    m.group.position.set(this.x, 0, this.y);
+    const target = Math.atan2(Math.cos(this.facing), Math.sin(this.facing));
+    let d = target - m.group.rotation.y;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    m.group.rotation.y += d * Math.min(1, dt * 12);
+    m.update(dt, moving, PARTY_SPEED, this.def.hover ?? 0);
+    m.setFlash(this.g.party.hurtColor, this.flash > 0 ? 0.8 : 0);
+    this.def.animate?.(this, dt);
+  }
+
+  /** Faces an enemy or point; used by attacks. */
+  face(x, y) { this.facing = Math.atan2(y - this.y, x - this.x); this.aimTime = 0.6; }
+
+  dispose() {
+    this.g.scene.remove(this.model.group);
+    this.model.dispose();
+  }
+}
+
+export class Party {
+  constructor(g) {
+    this.g = g;
+    this.units = [];
+    this.leader = { x: g.map.start.x, y: g.map.start.y, radius: 0.35 };
+    this.facing = Math.PI / 2;
+    this.counts = {};
+    this.mods = computeMods({});
+    this.statsDirty = false;
+    this.cleanseTimer = 0;
+    this.hurtColor = g.data.color('playerDamaged').three;
+    // Health bars over hurt units.
+    const bar = (color, order) => {
+      const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false }), MAX_PARTY);
+      m.frustumCulled = false; m.renderOrder = order; m.count = 0;
+      g.scene.add(m);
+      return m;
+    };
+    this.barBack = bar(g.data.color('enemyHpBarBack').three, 10);
+    this.barFill = bar(g.data.color('ui.hp').three, 11);
+    this.barOver = bar(g.data.color('fx.heal').three, 12);
+    this._m = new THREE.Matrix4(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
+  }
+
+  get x() { return this.leader.x; }
+  get y() { return this.leader.y; }
+  get alive() { return this.units.length > 0; }
+  get full() { return this.units.length >= MAX_PARTY; }
+  has(defId) { return this.units.some(u => u.def.id === defId); }
+
+  recruit(def) {
+    const slot = SLOTS[this.units.length] ?? [0, 0];
+    const u = new Unit(this.g, def, this.leader.x + slot[0], this.leader.y + slot[1]);
+    this.units.push(u);
+    this.recount();
+    this.g.fx.ring(u.x, u.y, 1.2, this.g.combat.colors.buff, 0.5);
+    return u;
+  }
+
+  levelUp(unit) {
+    const oldMax = unit.maxHp;
+    unit.level++;
+    unit.hp += unit.maxHp - oldMax;
+    this.g.fx.ring(unit.x, unit.y, 1.2, this.g.combat.colors.buff, 0.5);
+  }
+
+  recount() {
+    const counts = {};
+    for (const u of this.units) for (const t of u.def.tags) counts[t] = (counts[t] ?? 0) + 1;
+    this.counts = counts;
+    const before = this.mods;
+    this.mods = computeMods(counts);
+    // Buffs made permanent by Enchanting go back to timed ones if that synergy is lost.
+    if (before.permanentBuffs && !this.mods.permanentBuffs)
+      for (const u of this.units) for (const b of u.buffs) if (b.remaining === Infinity) b.remaining = b.duration;
+    for (const u of this.units) u.hp = Math.min(u.hp, u.maxHp * this.mods.overhealCap);
+  }
+
+  /** A unit hit 0 HP: allies may save it (Guardian Angel), otherwise it dies. */
+  onUnitDown(unit) {
+    if (!unit.alive) return;
+    for (const u of this.units) if (u.def.onAllyDown?.(u, unit, this.g.combat) && unit.hp > 0) return;
+    unit.alive = false;
+    this.g.fx.ring(unit.x, unit.y, 1.4, this.hurtColor, 0.6);
+    this.removeUnit(unit);
+    for (const u of this.units) u.def.onAllyDied?.(u, unit, this.g.combat);
+    if (!this.units.length) this.g.onPartyWiped();
+  }
+
+  removeUnit(unit) {
+    unit.dispose();
+    this.units = this.units.filter(u => u !== unit);
+    // Permanent buffs end when their caster leaves.
+    for (const u of this.units) {
+      const n = u.buffs.length;
+      u.buffs = u.buffs.filter(b => !(b.source === unit && b.remaining === Infinity));
+      if (u.buffs.length !== n) u.statsChanged();
+    }
+    this.recount();
+  }
+
+  mostHurt(filter = null) {
+    let best = null, bf = 1;
+    for (const u of this.units) {
+      if (filter && !filter(u)) continue;
+      const f = u.hp / u.maxHp;
+      if (f < bf) { bf = f; best = u; }
+    }
+    return best;
+  }
+
+  update(dt, move) {
+    const g = this.g, L = this.leader;
+    const len = Math.hypot(move.x, move.y);
+    if (len > 0.01) {
+      L.x += move.x * PARTY_SPEED * dt; L.y += move.y * PARTY_SPEED * dt;
+      this.facing = Math.atan2(move.y, move.x);
+    }
+    g.map.collide(L, L.radius);
+    if (this.mods.cleanseEverySeconds) {
+      this.cleanseTimer += dt;
+      if (this.cleanseTimer >= this.mods.cleanseEverySeconds) {
+        this.cleanseTimer = 0;
+        for (const u of this.units) { u.cleanse(); g.fx.ring(u.x, u.y, 1, g.combat.colors.heal, 0.4); }
+      }
+    } else this.cleanseTimer = 0;
+
+    this.units.forEach((u, i) => {
+      const [ox, oy] = SLOTS[i] ?? [0, 0];
+      const tx = L.x + ox, ty = L.y + oy;
+      const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy);
+      if (d > 6) { u.x = tx; u.y = ty; }
+      else if (d > 0.02) {
+        const step = Math.min(d, Math.max(PARTY_SPEED * 1.4, d * 4) * dt);
+        u.x += dx / d * step; u.y += dy / d * step;
+      }
+      g.map.collide(u, u.radius);
+      u.moving = Math.min(1, d * 3);
+      if (u.aimTime > 0) { /* keep facing the target */ }
+      else if (u.moving > 0.3) u.facing = Math.atan2(dy, dx);
+      else if (len > 0.01) u.facing = this.facing;
+    });
+    for (const u of [...this.units]) u.update(dt, u.moving);
+    if (this.statsDirty) { this.statsDirty = false; for (const u of this.units) u.hp = Math.min(u.hp, u.maxHp * this.mods.overhealCap); }
+  }
+
+  render() {
+    const q = this._barQ ??= new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.g.pitch);
+    let n = 0, o = 0;
+    for (const u of this.units) {
+      const max = u.maxHp;
+      if (u.hp >= max - 1e-6 && u.hp <= max + 1e-6) continue;
+      const w = 0.8, f = Math.max(0, Math.min(1, u.hp / max)), y = 1.65 * (u.def.scale ?? 1) + (u.def.hover ?? 0);
+      this._p.set(u.x, y, u.y); this._s.set(w + 0.08, 0.16, 1);
+      this.barBack.setMatrixAt(n, this._m.compose(this._p, q, this._s));
+      this._p.set(u.x - w / 2 + w * f / 2, y, u.y); this._s.set(Math.max(0.001, w * f), 0.09, 1);
+      this.barFill.setMatrixAt(n, this._m.compose(this._p, q, this._s));
+      n++;
+      if (u.hp > max) {
+        const of = Math.min(1, (u.hp - max) / max);
+        this._p.set(u.x - w / 2 + w * of / 2, y + 0.1, u.y); this._s.set(w * of, 0.05, 1);
+        this.barOver.setMatrixAt(o++, this._m.compose(this._p, q, this._s));
+      }
+    }
+    for (const [m, c] of [[this.barBack, n], [this.barFill, n], [this.barOver, o]]) { m.count = c; m.instanceMatrix.needsUpdate = true; }
+  }
+
+  dispose() { for (const u of this.units) u.dispose(); this.units = []; }
+}

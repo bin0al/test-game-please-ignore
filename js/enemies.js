@@ -46,6 +46,9 @@ export class Enemies {
     this.flashColor = g.data.color('enemyHit').three;
     this.poisonColor = g.data.color('fx.poison').three;
     this.burnColor = g.data.color('fx.fire').three;
+    this.chillColor = g.data.color('fx.chill').three;
+    this.paralyzeColor = g.data.color('fx.lightning').three;
+    this.charmColor = g.data.color('fx.charm').three;
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
     this._flow = { x: 0, y: 0 };
     this._near = [];
@@ -57,17 +60,27 @@ export class Enemies {
     const g = this.g;
     const growth = 1 + (g.data.level.enemyHpGrowthPerMinute ?? 0) * (g.scalingTime() / 60);
     const hp = def.hp * growth;
-    this.list.push({
+    const e = {
       id: this.nextId++, def, x, y, hp, maxHp: hp, radius: def.size, speed: def.moveSpeed, armor: def.armor,
-      damage: def.damage, xp: def.xp, statuses: new Map(), speedMultiplier: 1, armorReduction: 0,
-      flash: 0, dead: false, phase: g.rng() * 10, lastSummonHit: -99,
-    });
+      damage: def.damage, xp: def.xp, flash: 0, dead: false, phase: g.rng() * 10,
+      // statuses (see combat.js)
+      dots: { burn: null, poison: null }, chill: null, paralyzed: 0, speedMultiplier: 1,
+      // Shaman effects: permanent multipliers and timed behaviors
+      speedPerm: 1, powerPerm: 1, powerTaken: 0, haste: 0, empower: 0, taunt: 0, charm: 0, fear: 0, statusSrc: null,
+      lastContact: -99,
+    };
+    this.list.push(e);
+    return e;
   }
 
-  kill(e) {
+  kill(e, src = null) {
+    if (e.dead) return;
     e.dead = true;
-    this.g.onEnemyKilled(e);
+    this.g.onEnemyKilled(e, src);
   }
+
+  /** Damage an enemy deals on contact (Shaman can raise or lower it). */
+  contactDamage(e) { return e.damage * e.powerPerm * (e.empower > 0 ? 1.5 : 1); }
 
   updateSpawning(dt) {
     const g = this.g;
@@ -83,35 +96,45 @@ export class Enemies {
       this.spawnAcc[s.enemy] = (this.spawnAcc[s.enemy] ?? 0) + rate * dt;
       while (this.spawnAcc[s.enemy] >= 1 && this.list.length < lvl.maxEnemies) {
         this.spawnAcc[s.enemy] -= 1;
-        const pt = g.map.spawnPoint(g.player.x, g.player.y, view + 1, view + 4, g.rng);
+        const pt = g.map.spawnPoint(g.party.x, g.party.y, view + 1, view + 4, g.rng);
         if (pt) this.spawn(g.data.enemyById[s.enemy], pt.x, pt.y);
       }
     }
   }
 
   update(dt) {
-    const g = this.g, player = g.player, map = g.map;
-    map.updateFlow(player.x, player.y);
+    const g = this.g, party = g.party, map = g.map, k = g.combat;
+    map.updateFlow(party.x, party.y);
     this.updateSpawning(dt);
 
     // Statuses first (they can kill)
-    for (const e of this.list) if (!e.dead && e.statuses.size) g.combat.tickStatuses(e, dt);
+    for (const e of this.list) if (!e.dead) k.tickEnemy(e, dt);
     this.list = this.list.filter(e => !e.dead);
 
     this.hash.clear();
     for (const e of this.list) this.hash.insert(e);
+    const taunters = this.list.filter(e => e.taunt > 0);
+    const units = party.units;
 
-    const summons = g.summons.list.filter(s => s.alive);
     for (const e of this.list) {
-      // Pick a target: the player, unless a taunting summon is close.
-      let tx = player.x, ty = player.y, direct = false;
-      for (const s of summons) {
-        if (s.tauntRadius > 0 && (e.x - s.x) ** 2 + (e.y - s.y) ** 2 <= s.tauntRadius ** 2) { tx = s.x; ty = s.y; direct = true; break; }
+      if (e.dead) continue;
+      // Pick a target: a charmed enemy hunts other enemies, a taunting enemy draws nearby ones,
+      // otherwise the nearest unit (pathing toward the party around walls when far).
+      let target = null, isEnemy = false;
+      if (e.charm > 0) { target = k.nearest(e.x, e.y, 8, o => o !== e); isEnemy = !!target; }
+      else if (taunters.length) {
+        for (const t of taunters) if (t !== e && (t.x - e.x) ** 2 + (t.y - e.y) ** 2 < 16) { target = t; isEnemy = true; break; }
       }
+      if (!target) {
+        let bd = Infinity;
+        for (const u of units) { const d = (u.x - e.x) ** 2 + (u.y - e.y) ** 2; if (d < bd) { bd = d; target = u; } }
+      }
+      const tx = target ? target.x : party.x, ty = target ? target.y : party.y;
       let dx = tx - e.x, dy = ty - e.y;
       const dist = Math.hypot(dx, dy) || 1;
       dx /= dist; dy /= dist;
-      if (!direct && dist > 2) {
+      if (e.fear > 0) { dx = -(party.x - e.x); dy = -(party.y - e.y); const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
+      else if (!isEnemy && dist > 2) {
         const f = map.flowDirection(e.x, e.y, this._flow);
         if (f && !map.lineClear(e.x, e.y, tx, ty)) { dx = f.x; dy = f.y; }
       }
@@ -127,17 +150,17 @@ export class Enemies {
       e.y += (dy * speed + sy * 2.5) * dt;
       map.collide(e, e.radius * 0.9);
 
-      // Contact with player
-      const pr = e.radius + player.radius;
-      if ((e.x - player.x) ** 2 + (e.y - player.y) ** 2 < pr * pr) player.takeDamage(e.damage);
-      // Contact with summons
-      for (const s of summons) {
-        const rr = e.radius + s.radius;
-        if ((e.x - s.x) ** 2 + (e.y - s.y) ** 2 >= rr * rr) continue;
-        s.takeDamage(e.damage);
-        if (s.contactDamage > 0 && g.time - e.lastSummonHit >= s.contactInterval) {
-          e.lastSummonHit = g.time;
-          g.combat.damageEnemy(e, s.contactDamage, s.attackParams, s.src);
+      if (isEnemy) {
+        // Charmed or taunted: hurts the enemy it is chasing.
+        const rr = e.radius + target.radius + 0.1;
+        if ((e.x - target.x) ** 2 + (e.y - target.y) ** 2 < rr * rr && g.time - e.lastContact > 0.6) {
+          e.lastContact = g.time;
+          k.hit(target, this.contactDamage(e), (e.charm > 0 ? e : target).statusSrc);
+        }
+      } else if (e.charm <= 0 && e.fear <= 0) {
+        for (const u of units) {
+          const rr = e.radius + u.radius;
+          if ((e.x - u.x) ** 2 + (e.y - u.y) ** 2 < rr * rr) u.takeDamage(this.contactDamage(e));
         }
       }
       e.flash -= dt;
@@ -161,8 +184,11 @@ export class Enemies {
       this._m.compose(this._p, this._q, this._s);
       m.mesh.setMatrixAt(m.n, this._m);
       const c = this._c.copy(m.base);
-      if (e.statuses.has('poison')) c.lerp(this.poisonColor, 0.5);
-      else if (e.statuses.has('burn')) c.lerp(this.burnColor, 0.5);
+      if (e.dots.poison) c.lerp(this.poisonColor, 0.5);
+      else if (e.dots.burn) c.lerp(this.burnColor, 0.5);
+      if (e.chill) c.lerp(this.chillColor, 0.45 + 0.08 * e.chill.stacks);
+      if (e.paralyzed > 0) c.lerp(this.paralyzeColor, 0.6);
+      if (e.charm > 0) c.lerp(this.charmColor, 0.6);
       if (e.flash > 0) c.lerp(this.flashColor, 0.8);
       m.mesh.setColorAt(m.n, c);
       m.n++;

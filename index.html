@@ -15,17 +15,23 @@
     .xpbar { position: absolute; top: 0; left: 0; right: 0; height: 8px; background: rgb(0 0 0 / 0.4); }
     .xpfill { height: 100%; width: 0; background: var(--c-ui-xp); transition: width 0.1s; }
     .hud-top { position: absolute; top: 16px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: flex-start; }
-    .hud-left { display: flex; flex-direction: column; gap: 4px; }
-    .hpbar { position: relative; width: 180px; height: 18px; background: rgb(0 0 0 / 0.45); border-radius: 4px; overflow: hidden; }
-    .hpfill { height: 100%; width: 100%; background: var(--c-ui-hp); }
-    .hptext { position: absolute; inset: 0; text-align: center; font-size: 12px; line-height: 18px; font-weight: 600; }
-    .level { font-size: 13px; color: var(--c-ui-dim); }
+    .level { font-size: 15px; color: var(--c-ui-dim); min-width: 180px; }
     .timer { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
     .kills { font-size: 14px; color: var(--c-ui-dim); min-width: 180px; text-align: right; }
-    .hud-items { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
-    .hud-item span { color: var(--c-ui-dim); }
-    .hud-item.passive b { font-weight: 500; }
+    .hud-party { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+    .hud-unit-name span { color: var(--c-ui-dim); }
+    .unit-hp { position: relative; width: 150px; height: 6px; background: rgb(0 0 0 / 0.45); border-radius: 3px; overflow: hidden; margin-top: 2px; }
+    .unit-hpfill { height: 100%; background: var(--c-ui-hp); }
+    .unit-over { position: absolute; left: 0; top: 0; height: 2px; background: var(--c-fx-heal); }
+    .hud-tags { position: absolute; right: 16px; top: 56px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; align-items: flex-end; }
+    .hud-tag { display: flex; gap: 8px; align-items: center; color: var(--c-ui-dim); }
+    .hud-tag.active { color: var(--c-ui-text); }
+    .pips { display: flex; gap: 3px; }
+    .pips i { width: 7px; height: 7px; border-radius: 50%; background: rgb(255 255 255 / 0.15); }
+    .pips i.on { background: var(--c-ui-select); }
     .hud-buffs { position: absolute; right: 16px; bottom: 16px; font-size: 13px; color: var(--c-fx-buff); text-align: right; }
+    .arrow-layer { position: absolute; inset: 0; overflow: hidden; }
+    .drop-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -9px 0 0 -14px; border-top: 9px solid transparent; border-bottom: 9px solid transparent; border-left: 18px solid var(--c-drop-glow); display: none; transform-origin: 14px 9px; }
     .toast { position: absolute; top: 25%; left: 0; right: 0; text-align: center; font-size: 20px; font-weight: 600; color: var(--c-fx-buff); opacity: 0; transition: opacity 0.3s; }
 
     /* Menus */
@@ -41,16 +47,24 @@
     .opt-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
     .opt-title { font-weight: 600; font-size: 16px; }
     .opt-sub { font-size: 12px; color: var(--c-ui-dim); white-space: nowrap; }
-    .opt-sub.split { color: var(--c-ui-select); }
+    .opt-sub.new { color: var(--c-ui-select); }
     .opt-desc { font-size: 13px; color: var(--c-ui-dim); margin-top: 2px; }
+    .opt-flavor { font-size: 12px; color: var(--c-ui-dim); font-style: italic; opacity: 0.8; margin-top: 4px; }
+    .tiers { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--c-ui-dim); }
+    .tiers li b { display: inline-block; width: 16px; color: var(--c-ui-dim); }
+    .tiers li.on { color: var(--c-ui-text); }
+    .tiers li.on b { color: var(--c-ui-select); }
     .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
     .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--c-ui-tag); color: var(--c-ui-text); }
+    .tag.hot { outline: 1px solid var(--c-ui-select); color: var(--c-ui-select); }
     .hint { margin: 14px 0 0; font-size: 12px; color: var(--c-ui-dim); text-align: center; }
     .pause-body { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
     .stat { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; border-bottom: 1px solid rgb(255 255 255 / 0.05); }
     .pause-item { font-size: 13px; margin-bottom: 8px; }
     .pause-item span { color: var(--c-ui-dim); }
-    @media (max-width: 600px) { .pause-body { grid-template-columns: 1fr; } .hpbar { width: 120px; } .kills { min-width: 0; } }
+    .pause-body h3 { margin: 0 0 8px; font-size: 14px; color: var(--c-ui-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+    .pause-body .items { max-height: 50vh; overflow-y: auto; }
+    @media (max-width: 600px) { .pause-body { grid-template-columns: 1fr; } .unit-hp { width: 110px; } .kills, .level { min-width: 0; } .hud-tags { top: 48px; } }
 
     /* Touch joystick */
     #joy-base, #joy-knob { position: fixed; left: 0; top: 0; border-radius: 50%; pointer-events: none; display: none; z-index: 15; }

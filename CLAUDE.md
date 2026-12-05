@@ -1,13 +1,14 @@
 # Test Game Please Ignore
 
-A browser-based Vampire Survivors-like bullet heaven game, hosted on GitHub Pages at
+A browser-based Vampire Survivors-like bullet heaven game where you recruit a party of units, hosted on GitHub Pages at
 https://bin0al.github.io/test-game-please-ignore/
 
 Claude writes most of the code; Travis handles design and direction. Keep setup and
 tooling minimal: environment/workflow overhead has hurt motivation on past projects.
 
 Travis's design notes: `docs/Design.md` (read it before design-related work; it wins over this file).
-Content format reference: `docs/content-schema.md` (keep it in sync with the engine).
+Content reference: `docs/content-schema.md` (keep it in sync with the engine).
+Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sheet).
 
 ## Requirements
 - Playable in the browser via GitHub Pages (project site, not the user github.io site)
@@ -22,39 +23,46 @@ Content format reference: `docs/content-schema.md` (keep it in sync with the eng
 - Use relative paths everywhere (`./js/game.js`, not `/js/game.js`) since the site lives in a subfolder.
 - `.nojekyll` is at the repo root; keep it.
 - Local dev: `npm run dev` (browser-sync with live reload on port 3000).
-- `js/`: `main` boot, `game` state machine and run setup, `data` loading and validation,
-  `items` upgrade paths and final attack params, `combat` attacks/projectiles/damage/triggers,
-  `enemies`, `summons`, `player`, `person` (character model), `pickups` (XP gems and item drops), `map`,
-  `spatial`, `fx`, `ui`, `input`, `save`, `color` (OKHSL/OKHSV).
+- `js/`: `main` boot, `game` state machine, run setup and level-up offers, `data` JSON loading
+  and validation, `party` (units, HP, levels, buffs, formation), `tags` (synergy tiers -> `mods`),
+  `units/` (one file per unit, plus `kit` model helpers and `common` shared attacks), `combat`
+  (targeting, damage pipeline, DoTs/chill/chains/blasts/zones/projectiles, heals and buffs),
+  `enemies`, `person` (base body model), `pickups` (XP gems and item drops), `map`, `spatial`,
+  `fx`, `ui`, `input`, `save`, `color` (OKHSL/OKHSV).
 - Debug keys: L = instant level-up, G = god mode. `window.game` is exposed for console poking.
 
 ## Visual style
 - Extremely simple low-poly 3D, all built in code. Orthographic camera at a fixed tilt.
 - Colors come from `data/palette.json` in okhsl. Bright, saturated colors only where the
-  player's attention is required (e.g. player flashing red when hurt).
+  player's attention is required (e.g. a unit flashing red when hurt).
 - Enemies: floating shapes (octahedron, cube, torus), flat shading, bob and spin.
-- Player: bendy "restroom sign person" with tube limbs rebuilt per frame.
+- Units: bendy "restroom sign person" with tube limbs rebuilt per frame, dressed with hats,
+  robes and props built in code so every unit is recognizable at a glance.
 - Levels: walls extruded from the map grid. Fake shadows are dark circles.
 
 ## Performance
 - Game logic runs on a flat 2D plane; 3D is for rendering only.
-- One InstancedMesh per enemy type and per projectile shape.
+- One InstancedMesh per enemy type and per projectile shape. Units and drops are plain meshes (few of them).
 - Spatial hashing for collisions; enemies path around walls with a BFS flow field.
 
-## Data-driven content
-- Weapons, passives, characters, enemies, statuses, drops, levels and stats are JSON in `data/`.
+## Content
+- Units and tags are code (`js/units/`, `js/tags.js`): each unit is a small module with its own
+  attack logic and model. Shared mechanics (and every synergy) live in `combat.js` helpers so
+  units get them for free. Keep tunable numbers easy to find in each unit file.
+- Enemies, drops, levels, palette and game settings stay small JSON files in `data/`.
   Maps are PNGs read pixel by pixel through each level's color legend.
-- Weapons and passives share one schema: forms (with `extends`), attacks (pattern + params),
-  triggers (event + conditions + effects), and an upgrade tree where each level-up branch
-  is its own card.
-- Prefer explicit, clearly named JSON keys over hidden behavior. Don't let the JSON grow
-  into a scripting language.
-- Every damage source records its item and trigger depth; trigger chains stop at
-  `game.maxTriggerDepth`.
+- Every hit carries `src = { unit }` so kills and effects know which unit caused them.
 
 ## Settled design decisions
-- HP and damage are fractional. All bonuses stack additively, including item upgrades
-  and player stats: `(base + adds) × (1 + percents) ÷ (1 + attack speed)`.
+- Party of up to 7 units steered together; each unit has its own HP; the run ends when all fall.
+  Dead units stay dead (except Guardian Angel revives) but can be recruited again.
+- Picking a unit you already have levels it up (max 5). A full party is offered only level-ups
+  and basic items. Runs start by picking a tag; you get a random unit with it.
+- Tag tiers at 2/3/4 unique units, all reached tiers active. Buffs that name their tag affect only
+  those units; others affect the whole party. Interdimensional tiers are deliberate penalties.
+- Ballistic units: attack speed sets the shot interval; magazine and reload are per unit.
+- HP and damage are fractional. All bonuses stack additively:
+  `base × (1 + percents) ÷ (1 + attack speed)`.
 - Defense/armor is flat with a minimum of 1 damage for hits above 1.
 - Attack Speed divides cooldowns.
 - Buffs and statuses refresh on reapply by default (`onReapply` can say extend or stack).

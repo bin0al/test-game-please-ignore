@@ -1,8 +1,8 @@
 // Versioned save in localStorage. Content is referenced only by stable string IDs.
 const KEY = 'test-game-please-ignore.save';
-const VERSION = 1;
+const VERSION = 2;
 
-const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, levels: {}, characters: {} });
+const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, levels: {}, startTags: {} });
 
 export function loadSave() {
   try {
@@ -15,7 +15,8 @@ export function loadSave() {
 }
 
 function migrate(save) {
-  // Add a step here whenever VERSION increases, e.g. if (save.version === 1) { ...; save.version = 2; }
+  // Add a step here whenever VERSION increases.
+  if (save.version === 1) { delete save.characters; save.startTags = {}; save.version = 2; } // characters became starting tags
   if (save.version !== VERSION) return fresh();
   return { ...fresh(), ...save };
 }
@@ -25,13 +26,13 @@ export function writeSave(save) {
 }
 
 /** Records a finished run and returns the updated save. */
-export function recordRun(save, { levelId, characterId, seconds, kills, level, won }) {
+export function recordRun(save, { levelId, startTag, seconds, kills, level, won }) {
   save.runs++;
   save.totalKills += kills;
   const l = save.levels[levelId] ??= { bestSeconds: 0, wins: 0 };
   l.bestSeconds = Math.max(l.bestSeconds, seconds);
   if (won) l.wins++;
-  const c = save.characters[characterId] ??= { runs: 0, bestLevel: 0 };
+  const c = save.startTags[startTag] ??= { runs: 0, bestLevel: 0 };
   c.runs++;
   c.bestLevel = Math.max(c.bestLevel, level);
   writeSave(save);

@@ -1,7 +1,7 @@
-// Things the player collects by walking near them.
+// Things the party collects by walking near them.
 // Gems: XP dropped by every enemy; nearby gems merge, and their color follows their value.
 // Drops: rare item pickups (food, buffs, black hole) rolled from data/drops.json.
-// Both are pulled in once inside the player's pickup range.
+// Both are pulled in once inside the party's pickup range (measured from the party's center).
 import * as THREE from 'three';
 import { SpatialHash } from './spatial.js';
 import { okhsl } from './color.js';
@@ -9,12 +9,12 @@ import { okhsl } from './color.js';
 const MAX_GEMS = 800;
 const PULL_ACCEL = 30; // flying pickups speed up so a Black Hole can reel in the whole map
 
-/** Pickup range in world units: the character's base range scaled by the Pickup Range stat. */
-export const pickupRange = g => g.character.basePickupRange * Math.max(0.1, 1 + g.player.stats.pickupRange);
+/** Pickup range in world units, from the party's center. */
+export const pickupRange = g => g.data.game.pickupRange ?? 2.6;
 
-/** Moves a flying pickup toward the player. Returns true once it is close enough to collect. */
+/** Moves a flying pickup toward the party. Returns true once it is close enough to collect. */
 function fly(g, o, dt) {
-  const pl = g.player, cfg = g.data.game.gems;
+  const pl = g.party, cfg = g.data.game.gems;
   const dx = pl.x - o.x, dy = pl.y - o.y, d = Math.hypot(dx, dy);
   o.flyTime += dt;
   const step = Math.min(d, (cfg.flySpeed + PULL_ACCEL * o.flyTime) * dt);
@@ -80,11 +80,11 @@ export class Gems {
     this.list.push({ x, y, value, flying: false, flyTime: 0, dead: false, spin: this.g.rng() * 6 });
   }
 
-  /** Pull every gem on the map toward the player. */
+  /** Pull every gem on the map toward the party. */
   collectAll() { for (const gem of this.list) gem.flying = true; }
 
   update(dt) {
-    const g = this.g, pl = g.player;
+    const g = this.g, pl = g.party;
     this.mergeTimer -= dt;
     if (this.mergeTimer <= 0) { this.mergeTimer = 0.5; this.merge(g.data.game.gems.mergeRadius); }
     const r2 = pickupRange(g) ** 2;
@@ -244,11 +244,11 @@ export class Drops {
     this.list.push(o);
   }
 
-  /** Pull every drop on the map toward the player. */
+  /** Pull every drop on the map toward the party. */
   collectAll() { for (const o of this.list) o.flying = true; }
 
   update(dt) {
-    const g = this.g, pl = g.player;
+    const g = this.g, pl = g.party;
     const r2 = pickupRange(g) ** 2;
     for (const o of this.list) {
       if (o.dead) continue;
@@ -260,15 +260,17 @@ export class Drops {
   }
 
   collect(o) {
-    const g = this.g, pl = g.player;
+    const g = this.g, pl = g.party;
     const lines = [];
     for (const e of o.def.effects ?? []) {
       switch (e.type) {
-        case 'heal': pl.heal(e.amount); lines.push(`+${e.amount} HP`); break;
-        case 'healPercent': pl.heal(pl.stats.maxHp * e.percent); break;
+        // Healing drops go to the most hurt unit.
+        case 'heal': { const u = pl.mostHurt(); if (u) g.combat.heal(u, e.amount); lines.push(`+${e.amount} HP`); break; }
+        case 'healPercent': { const u = pl.mostHurt(); if (u) g.combat.heal(u, u.maxHp * e.percent); break; }
+        // Buff drops affect the whole party.
         case 'buff':
-          g.addBuff({ key: `drop:${o.id}:${e.stat}`, stat: e.stat, value: e.value, duration: e.durationSeconds, onReapply: e.onReapply });
-          lines.push(`${g.formatStat(e.stat, e.value)} for ${e.durationSeconds}s`);
+          g.addPartyBuff({ key: `drop:${o.id}:${e.stat}`, stat: e.stat, value: e.value, duration: e.durationSeconds });
+          lines.push(`+${Math.round(e.value * 100)}% ${e.stat === 'attackSpeed' ? 'attack speed' : e.stat} for ${e.durationSeconds}s`);
           break;
         case 'collectAll': g.gems.collectAll(); this.collectAll(); break;
       }
@@ -278,13 +280,44 @@ export class Drops {
   }
 
   render() {
-    const t = this.g.time;
+    const g = this.g, t = g.time, highlight = g.party.mods.highlightDrops;
     for (const o of this.list) {
       o.group.position.set(o.x, 0, o.y);
       o.spinner.position.y = 0.12 + Math.sin(t * 3 + o.phase) * 0.06;
       o.spinner.rotation.y = t * 1.6 + o.phase;
+      // Occult synergy: a glowing ring under every drop.
+      if (highlight && !o.glow) {
+        o.glow = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.6, 24), new THREE.MeshBasicMaterial({ color: this.glowColor, transparent: true, opacity: 0.8, depthWrite: false }));
+        o.glow.rotation.x = -Math.PI / 2; o.glow.position.y = 0.03;
+        o.group.add(o.glow);
+      }
+      if (o.glow) { o.glow.visible = highlight; o.glow.scale.setScalar(1 + Math.sin(t * 5) * 0.12); }
     }
+    this.renderArrows(highlight);
   }
 
-  dispose() { for (const o of this.list) this.g.scene.remove(o.group); this.list = []; }
+  /** Occult synergy: arrows at the screen edge pointing to off-screen drops. */
+  renderArrows(show) {
+    const layer = this.g.hud.arrowLayer;
+    const arrows = this.arrows ??= [];
+    let n = 0;
+    if (show) {
+      const v = this._v ??= new THREE.Vector3(), cam = this.g.camera;
+      for (const o of this.list) {
+        v.set(o.x, 0.3, o.y).project(cam);
+        if (Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) continue;
+        const ang = Math.atan2(-v.y, v.x);
+        const k = 0.92 / Math.max(Math.abs(v.x), Math.abs(v.y));
+        const sx = (v.x * k * 0.5 + 0.5) * innerWidth, sy = (-v.y * k * 0.5 + 0.5) * innerHeight;
+        let el = arrows[n];
+        if (!el) { el = arrows[n] = document.createElement('div'); el.className = 'drop-arrow'; layer.appendChild(el); }
+        el.style.display = 'block';
+        el.style.transform = `translate(${sx}px, ${sy}px) rotate(${ang}rad)`;
+        n++;
+      }
+    }
+    for (let i = n; i < arrows.length; i++) arrows[i].style.display = 'none';
+  }
+
+  dispose() { for (const o of this.list) this.g.scene.remove(o.group); this.list = []; for (const a of this.arrows ?? []) a.style.display = 'none'; }
 }

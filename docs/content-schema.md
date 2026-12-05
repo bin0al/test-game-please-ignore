@@ -1,149 +1,67 @@
-# Content schema
+# Content reference
 
-Everything a designer can change lives in `data/`. The game checks cross-references on load and
-prints problems to the browser console as `[content]` warnings (a note in the corner says how many).
+Units and tags are written in code; the remaining settings are small JSON files in `data/`.
+The game checks the JSON on load and prints problems to the browser console as `[content]`
+warnings (a note in the corner says how many).
 
-| File | What it holds |
+| Where | What it holds |
 |---|---|
-| `game.json` | Item slots, level-up choices, rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), XP curve, XP gems, touch steering, trigger depth limit, camera, debug keys |
-| `stats.json` | Player stats and how each one changes attacks |
-| `palette.json` | Named colors in okhsl `[hue°, saturation, lightness]` |
-| `statuses.json` | Status effects (poison, burn) |
-| `enemies.json` | Enemy types, including `dropChance` (0–1) for item drops |
-| `drops.json` | Item drops: the drop table and what each pickup does |
-| `characters.json` | Playable characters, base stats, `baseMoveSpeed`, `basePickupRange`, starting items |
-| `levels/<id>.json` | Map image, color legend, tile types, spawn timeline |
-| `maps/<id>.png` | One pixel per tile, read through the level's legend |
-| `items/index.json` | List of item files to load |
-| `items/<id>.json` | One weapon or passive each |
+| `js/units/<id>.js` | One unit each: stats, model, attack |
+| `js/units/index.js` | The list of recruitable units |
+| `js/tags.js` | Tag names, descriptions, tier texts, and what each tier does (`computeMods`) |
+| `data/game.json` | Level-up choices, rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), pickup range, XP curve, XP gems, touch steering, camera, debug keys |
+| `data/palette.json` | Named colors in okhsl `[hue°, saturation, lightness]` |
+| `data/enemies.json` | Enemy types, including `dropChance` (0–1) and `boss` (shrugs off paralysis and instant kills) |
+| `data/drops.json` | Item drops: the drop table and what each pickup does |
+| `data/levels/<id>.json` | Map image, color legend, tile types, spawn timeline |
+| `data/maps/<id>.png` | One pixel per tile, read through the level's legend |
 
 ## Numbers and stacking
 
 - HP and damage can be fractional.
-- Every bonus of one kind stacks additively. A numeric param ends up as
-  `(base + all adds) × (1 + all percents) ÷ (1 + all divides)`, where adds and percents come from
-  the item's upgrade path **and** the player's stats together. Two +10% damage sources make +20%.
-- Attack Speed divides cooldowns: +100% attack speed means half the cooldown.
+- Every bonus of one kind is added up before it is applied: two +10% damage bonuses make +20%.
+  A unit's damage is `base × (1 + level bonus + buffs + synergies)`; cooldowns are divided by
+  `(1 + attack speed)`.
 - Defense and armor are flat: subtracted from each hit, but a hit above 1 damage always deals at
-  least 1. Hits of 1 or less ignore defense.
+  least 1. Hits of 1 or less, and damage over time, ignore armor.
+- Each unit level past 1 adds +30% damage (and +30% to heals and buff sizes) and +20% max HP.
+  Units cap at level 5. The party caps at 7 units.
 
-## Stats (`stats.json`)
+## Units (`js/units/<id>.js`)
 
-```json
-{ "id": "damage", "name": "Damage", "format": "percent",
-  "affectsAttacks": [ { "requiresTag": "Damage", "param": "damage", "op": "percent" } ] }
-```
-
-`format` is `percent` (stored as a fraction, 0.1 = 10%), `number` or `perMinute`.
-`affectsAttacks` says which attack param a stat changes, with `op` `add`, `percent` or `divide`,
-optionally only for attacks carrying `requiresTag`. Stats without it (HP, Regen, Defense, Move
-Speed, Pickup Range) apply to the player directly. Move Speed and Pickup Range are percent bonuses
-on the character's `baseMoveSpeed` and `basePickupRange`.
-
-## Items (`items/<id>.json`)
-
-Weapons and passives share one format; `category` (`weapon` or `passive`) only decides which slot
-they use.
-
-```json
-{
-  "id": "excalibur", "name": "Excalibur", "category": "weapon",
-  "forms":    { "<formId>": { ...form... } },
-  "upgrades": [ { ...upgrade... } ]
-}
-```
-
-### Forms
-
-A form is one version of an item (Excalibur, Zweihander, Cutlass...). Forms can `extends` another
-form: objects merge key by key, arrays and plain values replace, and `null` deletes a key.
+Each file default-exports one plain object. Copy a similar unit to start a new one, then add it to
+`js/units/index.js`.
 
 | Key | Meaning |
 |---|---|
-| `name`, `description` | Shown on cards and in the pause menu |
-| `tags` | Shown to the player; also the default tags of the form's attacks |
-| `attacks` | Map of attack id → attack |
-| `triggers` | List of triggers (see below) |
+| `id`, `name`, `tags` | Stable id (saves refer to it), display name, tag ids from `js/tags.js` |
+| `description` | Flavor text (shown on recruit cards) |
+| `ability` | Player-facing summary of what it does |
+| `hp`, `defense`, `scale`, `hover` | Base max HP, flat defense, model size, float height |
+| `support` | True for units that don't attack; enchanters skip them |
+| `cooldown` | Seconds between attacks (divided by attack speed) |
+| `magazine` | `{ size, reloadSeconds }` for Ballistic units: `cooldown` is the delay between shots, then a reload once empty (reload ignores attack speed; Ballistic's 4-tag synergy shortens it) |
+| `castPose` | `false` to skip raising the arm on each attack |
+| `model(g)` | Builds the look from `js/units/kit.js` helpers and returns the person model |
+| `attack(u, k)` | Called when the cooldown is ready. Return `true` if it fired, `false` to try again shortly |
+| `init(u, k)`, `update(u, k, dt)`, `animate(u, dt)` | Optional setup, per-frame logic and per-frame visuals |
+| `onEnemyKilled(u, e, k)` | Any enemy died |
+| `onAllyDown(u, ally, k)` | An ally hit 0 HP; return `true` after reviving it to prevent the death |
+| `onAllyDied(u, ally, k)` | An ally died |
 
-### Upgrades
+Inside a unit, `u` is the unit (`u.dmg(x)`, `u.power(x)`, `u.range(x)`, `u.face(x, y)`, `u.state`
+for its own memory) and `k` is the combat toolkit in `js/combat.js`: targeting (`nearest`,
+`random`, `strongest`, `densest`), `hit`, `applyDot`, `chill`, `paralyze`, `chain`, `explode`,
+`zone`, `projectile`, `lineHits`, `heal` and `buff`. Synergies are applied inside those helpers, so
+a unit gets them automatically (for example, `explode` adds the area bonus and the Demolitionist
+split; `chain` adds the Discharging hops).
 
-Upgrades form a tree through `requires`. Every branch of a split is offered as its own card, and
-picking one closes off its siblings.
+## Tags (`js/tags.js`)
 
-| Key | Meaning |
-|---|---|
-| `id` | Stable id. Exactly one upgrade per item has no `requires`: that is level 1 |
-| `level` | Must be one more than the upgrade it requires |
-| `requires` | The upgrade this one follows |
-| `setForm` | Switch to this form |
-| `description` | Card text (split cards show the form's description instead) |
-| `modify` | `[{ "attack": "<id>" or "trigger": "<id>", "param": "a.b.c", "op": "add"/"percent"/"set", "value": n }]` |
-| `stats` | `[{ "stat": "<id>", "value": n }]` added to the player while the item is owned |
-
-Modifiers from every upgrade on the path **stay** after a form switch. A modifier for an attack the
-current form doesn't have does nothing. That's how Smite's "+1 strike" stops applying once it becomes
-Soul Burst (Soul Burst's attack has a different id).
-
-### Attacks
-
-| Key | Used by | Meaning |
-|---|---|---|
-| `pattern` | all | `swing`, `thrust`, `projectile`, `strike`, `beam`, `sweepBeam`, `zone`, `summon` |
-| `activation` | all | `cooldown` (fires on its own), `triggered` (only via `spawnAttack`), `summonAttack` (fired by the item's summon), `persistent` (summons) |
-| `cooldown`, `damage` | most | Seconds; damage per hit |
-| `tags` | all | Defaults to the form's tags. Stats check these |
-| `targeting` | targeted | `{ "priority": "nearest" / "highestHp" / "random", "skipIfStatus": "<statusId>" }` |
-| `targetRange` | targeted | How far it looks for targets |
-| `requiresTarget` | targeted | If true, waits when nothing is in range instead of firing at nothing |
-| `range`, `arcDegrees` | swing | Reach and arc width |
-| `range`, `width` | thrust, beam | Length and thickness |
-| `count`, `speed`, `pierce`, `lifetimeSeconds`, `spreadDegrees` | projectile | Each projectile takes the next-best distinct target; extras fan out by `spreadDegrees` |
-| `count` | strike | Number of enemies struck |
-| `explode` | projectile | `{ "radius", "damageMultiplier", "applyStatus" }` |
-| `pierce` | beam | Enemies passed through (it hits pierce + 1). Use 99 for "all" |
-| `hitsOnlyTarget` | beam | Ignores everything but the target |
-| `durationSeconds`, `sweepDegrees`, `hitIntervalSeconds` | sweepBeam | Sweeps from one side of the target to the other |
-| `radius`, `durationSeconds`, `tickIntervalSeconds`, `placement` | zone | `placement.anchor`: `owner`, `target` or `parentReach` (the reach of the attack that spawned it, plus `extraDistance`) |
-| `applyStatus` | any | `{ "status", "durationSeconds", "damagePerSecond" }` overrides the status defaults |
-| `ignoreArmor` | any | Skips enemy armor |
-| `sameTargetDamageBonus` | any | `{ "perHit", "max" }`: consecutive hits on one enemy ramp up |
-| `charge` | swing/thrust | `{ "idleSeconds", "damageMultiplier", "windupSeconds" }` |
-| `visual` | any | `{ "shape": "arrow"/"javelin"/"knife"/"dart"/"orb", "color": "<palette key>" }` |
-| `summon` | summon | `behavior` (`chaseNearestEnemy`/`followPlayer`), `hpMultiplier`, `speedMultiplier`, `defense`, `scale`, `tauntRadius`, `respawnSeconds`, `contactIntervalSeconds`, `attacks` (ids of `summonAttack` attacks), `color`. The summon's `damage` is its touch damage. Its HP, defense and speed are copied from the player's current stats |
-
-### Triggers
-
-```json
-{ "id": "drainHeal", "on": "hit", "attack": "burst", "chance": 0.08,
-  "effects": [ { "type": "heal", "amount": 0.5 } ] }
-```
-
-| Key | Meaning |
-|---|---|
-| `on` | `attack`, `hit`, `kill` (this item's attacks), `damaged`, `levelUp`, `pickup` (player events), `timer` (every `intervalSeconds`) |
-| `attack` | Only react to this attack id |
-| `chance`, `cooldownSeconds`, `playerHpBelowPercent`, `requiresSummonAlive` | Conditions, all must pass |
-| `effects` | `heal` (`amount`), `healPercent` (`percent`), `buff` (`stat`, `value`, `durationSeconds`, `onReapply`), `randomBuff` (`choices`, `durationSeconds`, `onReapply`), `spawnAttack` (`attack`), `applyStatus` (on the hit enemy), `killSummon` |
-
-`onReapply` for buffs and statuses is `refresh` (default), `extend` or `stack`. Status damage ticks
-don't fire `hit` triggers. Every attack records the item and trigger depth that spawned it, and
-triggers stop at `game.maxTriggerDepth`.
-
-## Levels
-
-```json
-"legend": { "#000000": "wall", "#ffffff": "floor", "#00ff00": "playerStart" },
-"tiles":  { "wall": { "walkable": false, "height": 1 }, "floor": { "walkable": true },
-            "playerStart": { "walkable": true, "playerStart": true } },
-"spawns": [ { "enemy": "drifter", "fromSecond": 0, "toSecond": 600, "perSecondStart": 0.7, "perSecondEnd": 4 } ]
-```
-
-`"endless": { "allowed": true, "scalingStopsAtDuration": true }` offers "Keep going" after
-surviving `durationSeconds`. With `scalingStopsAtDuration`, enemy HP growth and spawn rates stay
-at their `durationSeconds` values for the rest of the run.
-
-Colors missing from the legend are treated as walls. Spawn rates ramp linearly between their start
-and end values. Enemies spawn just off-screen, on tiles reachable from the player.
+Each tag has a name, flavor description and three tier texts (for 2, 3 and 4 unique units). Every
+reached tier stays on. `computeMods(counts)` turns the party's tag counts into one object of
+numbers (`mods`) that the combat code reads. A buff that names its tag ("Arcane units ...") only
+helps units with that tag; everything else helps the whole party.
 
 ## Drops (`drops.json`)
 
@@ -159,7 +77,7 @@ When an enemy dies it rolls its `dropChance`. On success, one entry of `table` i
 
 `model` is one of the low-poly models built in `js/pickups.js` (`burger`, `blackHole`, `can`,
 `badge`). Effects: `heal` (`amount`), `healPercent` (`percent`), `buff` (`stat`, `value`,
-`durationSeconds`, `onReapply`), `collectAll` (pulls every gem and drop on the map to the player).
+`durationSeconds`, `onReapply`), `collectAll` (pulls every gem and drop on the map to the party).
 Drops are pulled in by the same pickup range as XP.
 
 ## XP gems (`game.json` → `gems`)

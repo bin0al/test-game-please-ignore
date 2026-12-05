@@ -1,12 +1,8 @@
 // DOM-based HUD and menus. Menus are vertical lists: up/down moves, confirm picks, back cancels.
 // Mouse hover selects and click confirms; touch taps confirm.
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const formatTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-
-export function tagChips(tags) {
-  return `<div class="tags">${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`;
-}
 
 export class Menu {
   constructor(root) {
@@ -69,20 +65,22 @@ export class Hud {
     root.innerHTML = `
       <div class="xpbar"><div class="xpfill"></div></div>
       <div class="hud-top">
-        <div class="hud-left">
-          <div class="hpbar"><div class="hpfill"></div><span class="hptext"></span></div>
-          <div class="level"></div>
-        </div>
+        <div class="level"></div>
         <div class="timer"></div>
         <div class="kills"></div>
       </div>
-      <div class="hud-items"></div>
+      <div class="hud-party"></div>
+      <div class="hud-tags"></div>
       <div class="hud-buffs"></div>
-      <div class="toast"></div>`;
-    this.el = Object.fromEntries(['xpfill', 'hpfill', 'hptext', 'level', 'timer', 'kills', 'hud-items', 'hud-buffs', 'toast'].map(c => [c, root.querySelector('.' + c)]));
+      <div class="toast"></div>
+      <div class="arrow-layer"></div>`;
+    this.el = Object.fromEntries(['xpfill', 'level', 'timer', 'kills', 'hud-party', 'hud-tags', 'hud-buffs', 'toast', 'arrow-layer'].map(c => [c, root.querySelector('.' + c)]));
+    this.arrowLayer = this.el['arrow-layer'];
     this.cache = {};
     this.toastTimer = 0;
   }
+
+  reset() { this.cache = {}; }
 
   set(key, value, apply) {
     if (this.cache[key] === value) return;
@@ -93,18 +91,30 @@ export class Hud {
   show(visible) { this.root.style.display = visible ? 'block' : 'none'; }
 
   update(g, dt) {
-    const p = g.player;
+    const party = g.party;
     this.set('xp', (g.xp / g.xpToNext).toFixed(3), v => this.el.xpfill.style.width = `${v * 100}%`);
-    this.set('hp', (p.hp / p.stats.maxHp).toFixed(3), v => this.el.hpfill.style.width = `${Math.max(0, v) * 100}%`);
-    this.set('hpt', `${Math.ceil(p.hp * 10) / 10} / ${p.stats.maxHp}`, v => this.el.hptext.textContent = v);
     this.set('lvl', g.level, v => this.el.level.textContent = `Lv ${v}`);
     this.set('time', formatTime(g.time) + (g.endless ? ' · endless' : ''), v => this.el.timer.textContent = v);
     this.set('kills', g.kills, v => this.el.kills.textContent = `${v} kills`);
-    this.set('items', g.inventory.version, () => {
-      this.el['hud-items'].innerHTML = g.inventory.items.map(i =>
-        `<div class="hud-item ${i.def.category}"><b>${esc(i.form.name)}</b> <span>Lv ${i.level}</span></div>`).join('');
+    // Party roster with HP bars (overheal shows past the end of the bar).
+    const roster = party.units.map(u => `${u.def.id}:${u.level}:${(u.hp / u.maxHp).toFixed(2)}:${u.reloadLeft > 0 ? 1 : 0}`).join('|');
+    this.set('party', roster, () => {
+      this.el['hud-party'].innerHTML = party.units.map(u => {
+        const f = Math.max(0, u.hp / u.maxHp);
+        return `<div class="hud-unit"><div class="hud-unit-name"><b>${esc(u.name)}</b> <span>Lv ${u.level}${u.reloadLeft > 0 ? ' · reloading' : ''}</span></div>
+          <div class="unit-hp"><div class="unit-hpfill" style="width:${Math.min(1, f) * 100}%"></div>${f > 1 ? `<div class="unit-over" style="width:${Math.min(1, f - 1) * 100}%"></div>` : ''}</div></div>`;
+      }).join('');
     });
-    const buffs = g.buffs.map(b => `${g.formatStat(b.stat, b.value)} (${Math.ceil(b.remaining)}s)`).join(' · ');
+    // Active tags: count and which tiers are on.
+    const tags = Object.entries(party.counts).sort((a, b) => b[1] - a[1]);
+    this.set('tags', JSON.stringify(tags), () => {
+      this.el['hud-tags'].innerHTML = tags.map(([id, n]) => {
+        const name = g.tagName(id);
+        const pips = [2, 3, 4].map(c => `<i class="${n >= c ? 'on' : ''}"></i>`).join('');
+        return `<div class="hud-tag ${n >= 2 ? 'active' : ''}"><span>${esc(name)} ${n}</span><span class="pips">${pips}</span></div>`;
+      }).join('');
+    });
+    const buffs = g.partyBuffs.map(b => `+${Math.round(b.value * 100)}% ${b.stat === 'attackSpeed' ? 'attack speed' : b.stat} (${Math.ceil(b.remaining)}s)`).join(' · ');
     this.set('buffs', buffs, v => this.el['hud-buffs'].textContent = v);
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;

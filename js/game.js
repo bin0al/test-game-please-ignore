@@ -1,17 +1,22 @@
 // Game state machine (title, playing, levelup, paused, gameover) and per-run orchestration.
 import * as THREE from 'three';
 import { TileMap } from './map.js';
-import { Player } from './player.js';
-import { Inventory, describeOffer } from './items.js';
+import { Party, MAX_PARTY, MAX_LEVEL } from './party.js';
+import { UNITS } from './units/index.js';
+import { TAGS, TAG_BY_ID, TIER_COUNTS } from './tags.js';
 import { Combat } from './combat.js';
 import { Enemies } from './enemies.js';
-import { Summons } from './summons.js';
 import { Gems, Drops } from './pickups.js';
 import { Fx } from './fx.js';
-import { Menu, Hud, tagChips, formatTime } from './ui.js';
+import { Menu, Hud, formatTime, esc } from './ui.js';
 import { loadSave, recordRun } from './save.js';
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/** Basic items, offered only once the party is full. */
+const BASIC_ITEMS = [
+  { id: 'rations', name: 'Rations', description: 'Every unit recovers 4 HP.', apply: g => { for (const u of g.party.units) g.combat.heal(u, 4); } },
+  { id: 'whetstone', name: 'Whetstone', description: '+5% damage for the whole party, for the rest of the run.', apply: g => { g.partyBonus.damage += 0.05; } },
+  { id: 'drillManual', name: 'Drill Manual', description: '+5% attack speed for the whole party, for the rest of the run.', apply: g => { g.partyBonus.attackSpeed += 0.05; } },
+];
 
 export class Game {
   constructor(data, renderer, input, dom) {
@@ -48,27 +53,19 @@ export class Game {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Distance from the player to the farthest visible ground point (for off-screen spawning). */
+  /** Distance from the party to the farthest visible ground point (for off-screen spawning). */
   viewRadius() {
     const { w, h } = this.viewSize();
     return Math.hypot(w / 2, h / 2 / Math.sin(this.pitch));
   }
 
-  formatStat(id, v) {
-    const def = this.data.statDefs.find(s => s.id === id);
-    const name = def?.name ?? id;
-    const sign = v >= 0 ? '+' : '';
-    if (def?.format === 'percent') return `${sign}${Math.round(v * 100)}% ${name}`;
-    if (def?.format === 'perMinute') return `${sign}${+v.toFixed(2)} ${name}/min`;
-    return `${sign}${+v.toFixed(2)} ${name}`;
-  }
-
   // ---------- Runs ----------
 
-  async startRun(character) {
+  async startRun(startTag) {
     if (this.state === 'loading') return;
     this.state = 'loading';
     this.menu.hide();
+    this.hud.reset();
     this.scene = new THREE.Scene();
     this.scene.background = this.data.color('background').three;
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 1.6));
@@ -76,30 +73,30 @@ export class Game {
     sun.position.set(-6, 12, 4);
     this.scene.add(sun);
 
-    this.character = character;
+    this.startTag = startTag;
     this.map = this.mapCache ??= await TileMap.load(this.data.level, this.data);
     this.map.flowFrom = -1;
     this.map.buildMeshes(this.scene);
     this.fx = new Fx(this.scene);
-    this.inventory = new Inventory(this.data);
-    this.player = new Player(this, character);
+    this.partyBuffs = [];
+    this.partyBonus = { damage: 0, attackSpeed: 0 };
+    this.time = 0; this.kills = 0; this.level = 1; this.xp = 0;
     this.combat = new Combat(this);
-    this.summons = new Summons(this);
+    this.party = new Party(this);
     this.enemies = new Enemies(this);
     this.gems = new Gems(this);
     this.drops = new Drops(this);
-    this.buffs = [];
-    this.time = 0; this.kills = 0; this.level = 1; this.xp = 0;
     this.xpToNext = this.xpForLevel(1);
     this.pendingLevelUps = 0;
     this.rerollsUsed = 0;
     this.endless = false;
     this.survived = false;
-    for (const id of character.startingItems) this.inventory.add(this.data.items[id]);
-    this.recomputeStats();
-    this.player.hp = this.player.stats.maxHp;
+    const options = UNITS.filter(u => u.tags.includes(startTag));
+    const first = options[Math.floor(this.rng() * options.length)];
+    this.party.recruit(first);
     this.state = 'playing';
     this.hud.show(true);
+    this.hud.toast(`${first.name} joins the party`);
   }
 
   /** Clock used for enemy HP growth and spawn rates. In endless mode it can stop at the level's duration. */
@@ -114,83 +111,70 @@ export class Game {
     return r.unlimited ? Infinity : Math.max(0, r.perRun - this.rerollsUsed);
   }
 
+  tagName(id) { return TAG_BY_ID[id]?.name ?? id; }
+
   xpForLevel(n) { const c = this.data.game.xpCurve; return c.firstLevel + c.increasePerLevel * (n - 1); }
 
-  recomputeStats() {
-    const stats = {};
-    for (const s of this.data.statDefs) stats[s.id] = this.character.baseStats[s.id] ?? 0;
-    for (const inst of this.inventory.items) for (const b of inst.statBonuses) stats[b.stat] += b.value;
-    for (const b of this.buffs) stats[b.stat] += b.value;
-    this.player.setStats(stats);
-    for (const inst of this.inventory.items) inst.resolve(stats, this.data.statDefs);
-    this.summons.sync();
-    this.combat.syncRunners();
-    this.statsDirty = false;
-    this.lastInventoryVersion = this.inventory.version;
+  /** Timed buffs on the whole party (from drops). Refresh on reapply. */
+  addPartyBuff({ key, stat, value, duration }) {
+    const cur = this.partyBuffs.find(b => b.key === key);
+    if (cur) { cur.remaining = duration; cur.value = value; }
+    else this.partyBuffs.push({ key, stat, value, remaining: duration });
   }
-
-  addBuff({ key, stat, value, duration, onReapply = 'refresh' }) {
-    const cur = this.buffs.find(b => b.key === key);
-    if (cur && onReapply === 'refresh') { cur.remaining = duration; cur.value = value; }
-    else if (cur && onReapply === 'extend') cur.remaining += duration;
-    else this.buffs.push({ key, stat, value, remaining: duration });
-    this.statsDirty = true;
-  }
-
-  showBuffText(choice) { this.hud.toast(this.formatStat(choice.stat, choice.value)); }
+  partyBuffTotal(stat) { let v = 0; for (const b of this.partyBuffs) if (b.stat === stat) v += b.value; return v; }
 
   gainXp(v) {
-    this.xp += v;
+    this.xp += v * (1 + this.party.mods.xpGain);
     while (this.xp >= this.xpToNext) {
       this.xp -= this.xpToNext;
       this.level++;
       this.xpToNext = this.xpForLevel(this.level);
       this.pendingLevelUps++;
-      this.combat.emit(null, 'levelUp', { depth: 0, owner: this.player });
     }
-    this.combat.emit(null, 'pickup', { depth: 0, owner: this.player, amount: v });
   }
 
-  onEnemyKilled(e) {
+  onEnemyKilled(e, src) {
     this.kills++;
     this.gems.drop(e.x, e.y, e.xp);
     this.drops.onEnemyKilled(e);
+    for (const u of this.party.units) u.def.onEnemyKilled?.(u, e, this.combat);
   }
 
-  onPlayerDeath() { this.endRun(false); }
+  onPartyWiped() { this.endRun(false); }
 
   update(dt) {
     const input = this.input;
     const dbg = this.data.game.debug ?? {};
-    if (dbg.instantLevelUpKey && input.justPressed(dbg.instantLevelUpKey)) this.gainXp(this.xpToNext - this.xp);
+    if (dbg.instantLevelUpKey && input.justPressed(dbg.instantLevelUpKey)) this.gainXp((this.xpToNext - this.xp) / (1 + this.party.mods.xpGain) + 1e-6);
     if (dbg.godModeKey && input.justPressed(dbg.godModeKey)) { this.godMode = !this.godMode; this.hud.toast(this.godMode ? 'God mode on' : 'God mode off'); }
 
-    for (const b of this.buffs) b.remaining -= dt;
-    if (this.buffs.some(b => b.remaining <= 0)) { this.buffs = this.buffs.filter(b => b.remaining > 0); this.statsDirty = true; }
-    if (this.statsDirty || this.inventory.version !== this.lastInventoryVersion) this.recomputeStats();
+    for (const b of this.partyBuffs) b.remaining -= dt;
+    this.partyBuffs = this.partyBuffs.filter(b => b.remaining > 0);
 
     this.time += dt;
-    this.player.update(dt, input.move);
-    this.summons.update(dt);
+    this.party.update(dt, input.move);
+    if (this.state !== 'playing') return; // wiped this frame
     this.enemies.update(dt);
-    if (this.state !== 'playing') return; // died this frame
+    if (this.state !== 'playing') return;
     this.combat.update(dt);
     this.gems.update(dt);
     this.drops.update(dt);
     this.fx.update(dt);
 
     if (!this.endless && this.time >= this.data.level.durationSeconds) { this.endRun(true); return; }
-    if (this.pendingLevelUps > 0) this.openLevelUp();
+    if (this.pendingLevelUps > 0 && this.state === 'playing') this.openLevelUp();
   }
 
   render() {
-    if (this.player) {
+    if (this.party) {
       const d = 40;
-      this.camera.position.set(this.player.x, Math.sin(this.pitch) * d, this.player.y + Math.cos(this.pitch) * d);
-      this.camera.lookAt(this.player.x, 0, this.player.y);
+      this.camera.position.set(this.party.x, Math.sin(this.pitch) * d, this.party.y + Math.cos(this.pitch) * d);
+      this.camera.lookAt(this.party.x, 0, this.party.y);
       this.enemies.render();
       this.gems.render();
       this.drops.render();
+      this.combat.render();
+      this.party.render();
     }
     this.renderer.render(this.scene, this.camera);
   }
@@ -205,11 +189,15 @@ export class Game {
       if (this.state === 'paused' && input.nav.pause && !input.nav.back) this.resume();
       else this.menu.handle(input.nav);
     }
-    if (this.player && this.state !== 'title' && this.state !== 'loading') this.hud.update(this, dt);
+    if (this.party && this.state !== 'title' && this.state !== 'loading') this.hud.update(this, dt);
     this.render();
   }
 
   // ---------- Menus ----------
+
+  tierList(tag, count = 0) {
+    return `<ol class="tiers">${tag.tiers.map((t, i) => `<li class="${count >= TIER_COUNTS[i] ? 'on' : ''}"><b>${TIER_COUNTS[i]}</b> ${esc(t)}</li>`).join('')}</ol>`;
+  }
 
   showTitle() {
     this.state = 'title';
@@ -217,37 +205,59 @@ export class Game {
     const best = this.save.levels[this.data.level.id]?.bestSeconds ?? 0;
     this.menu.show({
       title: 'Test Game Please Ignore',
-      subtitle: `${esc(this.data.level.name)} · survive ${formatTime(this.data.level.durationSeconds)}${best ? ` · best ${formatTime(best)}` : ''}`,
+      subtitle: `${esc(this.data.level.name)} · survive ${formatTime(this.data.level.durationSeconds)}${best ? ` · best ${formatTime(best)}` : ''}<br>Choose a tag. You start with a random unit that has it.`,
       className: 'title',
-      options: this.data.characters.map(c => ({
-        html: `<div class="opt-title">${esc(c.name)}</div><div class="opt-desc">${esc(c.description)}</div>`,
-        onSelect: () => this.startRun(c),
+      options: TAGS.map(t => ({
+        html: `<div class="opt-head"><span class="opt-title">${esc(t.name)}</span><span class="opt-sub">${UNITS.filter(u => u.tags.includes(t.id)).length} units</span></div>
+               <div class="opt-flavor">${esc(t.description)}</div>${this.tierList(t)}`,
+        onSelect: () => this.startRun(t.id),
       })),
     });
   }
 
+  /** Tag chips for a unit; `adding` shows what the party's count becomes if this unit joins. */
+  unitTags(def, adding) {
+    return `<div class="tags">${def.tags.map(id => {
+      const t = TAG_BY_ID[id], now = this.party.counts[id] ?? 0, next = adding ? now + 1 : now;
+      const hitsTier = adding && TIER_COUNTS.includes(next);
+      return `<span class="tag ${hitsTier ? 'hot' : ''}">${esc(t.name)} ${adding ? `${now}→${next}` : now}</span>`;
+    }).join('')}</div>`;
+  }
+
+  offers(n) {
+    const party = this.party, pool = [];
+    if (!party.full) for (const def of UNITS) if (!party.has(def.id)) pool.push({ type: 'recruit', def });
+    for (const u of party.units) if (u.level < MAX_LEVEL) pool.push({ type: 'level', unit: u });
+    if (party.full) for (const item of BASIC_ITEMS) pool.push({ type: 'item', item });
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    return pool.slice(0, n);
+  }
+
   openLevelUp(rerolled = false) {
     this.state = 'levelup';
-    const offers = this.inventory.offers(this.rng, this.data.game.levelUpChoices);
+    const choices = this.data.game.levelUpChoices + this.party.mods.extraChoices;
+    const offers = this.offers(choices);
     const options = offers.map(o => {
-      const d = describeOffer(o);
-      return {
-        html: `<div class="opt-head"><span class="opt-title">${esc(d.title)}</span><span class="opt-sub ${d.isSplit ? 'split' : ''}">${esc(d.subtitle)}</span></div>
-               <div class="opt-desc">${esc(d.description)}</div>${tagChips(d.tags)}`,
+      if (o.type === 'recruit') return {
+        html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub new">Recruit${this.party.units.length + 1 === MAX_PARTY ? ' · fills the party' : ''}</span></div>
+               <div class="opt-desc">${esc(o.def.ability)}</div><div class="opt-flavor">${esc(o.def.description)}</div>${this.unitTags(o.def, true)}`,
         onSelect: () => {
-          if (o.type === 'new') this.inventory.add(o.def);
-          else this.inventory.upgrade(o.inst, o.node);
+          this.party.recruit(o.def);
+          if (this.party.mods.freeRerollPerRecruit) this.rerollsUsed -= this.party.mods.freeRerollPerRecruit;
           this.finishLevelUp();
         },
       };
+      if (o.type === 'level') return {
+        html: `<div class="opt-head"><span class="opt-title">${esc(o.unit.name)}</span><span class="opt-sub">Lv ${o.unit.level} → ${o.unit.level + 1}</span></div>
+               <div class="opt-desc">+30% damage and effect strength, +20% max HP.</div>${this.unitTags(o.unit.def, false)}`,
+        onSelect: () => { this.party.levelUp(o.unit); this.finishLevelUp(); },
+      };
+      return {
+        html: `<div class="opt-head"><span class="opt-title">${esc(o.item.name)}</span><span class="opt-sub">Item</span></div><div class="opt-desc">${esc(o.item.description)}</div>`,
+        onSelect: () => { o.item.apply(this); this.finishLevelUp(); },
+      };
     });
-    if (!options.length) {
-      const fb = this.data.game.levelUpFallback;
-      options.push({
-        html: `<div class="opt-title">${esc(fb.name)}</div><div class="opt-desc">${esc(fb.description)}</div>`,
-        onSelect: () => { this.player.heal(fb.heal); this.finishLevelUp(); },
-      });
-    }
+    if (!options.length) options.push({ html: `<div class="opt-title">${esc(BASIC_ITEMS[0].name)}</div><div class="opt-desc">${esc(BASIC_ITEMS[0].description)}</div>`, onSelect: () => { BASIC_ITEMS[0].apply(this); this.finishLevelUp(); } });
     const left = this.rerollsLeft();
     if (offers.length && left > 0) {
       options.push({
@@ -255,35 +265,35 @@ export class Game {
         onSelect: () => { this.rerollsUsed++; this.openLevelUp(true); },
       });
     }
-    this.menu.show({ title: `Level ${this.level - this.pendingLevelUps + 1}`, subtitle: 'Choose one', options, className: 'levelup' });
+    const size = `Party ${this.party.units.length}/${MAX_PARTY}`;
+    this.menu.show({ title: `Level ${this.level - this.pendingLevelUps + 1}`, subtitle: `Choose one · ${size}`, options, className: 'levelup' });
     if (rerolled) this.menu.select(options.length - 1); // keep the cursor on Reroll for quick repeats
   }
 
   finishLevelUp() {
     this.pendingLevelUps--;
-    this.recomputeStats();
-    if (this.pendingLevelUps > 0) this.openLevelUp();
+    if (this.pendingLevelUps > 0 && this.party.alive) this.openLevelUp();
     else this.resume();
+  }
+
+  /** Party and synergy details, shown when paused. */
+  partyDetails() {
+    const units = this.party.units.map(u => `<div class="pause-item"><b>${esc(u.name)}</b> <span>Lv ${u.level} · ${Math.ceil(u.hp * 10) / 10}/${Math.round(u.maxHp * 10) / 10} HP</span>
+      <div class="opt-desc">${esc(u.def.ability)}</div>${this.unitTags(u.def, false)}</div>`).join('');
+    const tags = TAGS.filter(t => this.party.counts[t.id]).sort((a, b) => this.party.counts[b.id] - this.party.counts[a.id])
+      .map(t => `<div class="pause-item"><b>${esc(t.name)}</b> <span>${this.party.counts[t.id]}</span>${this.tierList(t, this.party.counts[t.id])}</div>`).join('');
+    return `<div class="pause-body"><div class="items"><h3>Party</h3>${units}</div><div class="items"><h3>Synergies</h3>${tags || '<p class="opt-desc">None yet</p>'}</div></div>`;
   }
 
   pause() {
     this.state = 'paused';
-    const stats = this.data.statDefs.map(s => {
-      const v = this.player.stats[s.id];
-      const shown = s.format === 'percent' ? `${Math.round(v * 100)}%` : s.format === 'perMinute' ? `${+v.toFixed(2)}/min` : +v.toFixed(2);
-      return `<div class="stat"><span>${esc(s.name)}</span><b>${shown}</b></div>`;
-    }).join('');
-    const items = this.inventory.items.map(i => {
-      const tags = new Set(i.form.tags);
-      return `<div class="pause-item"><b>${esc(i.form.name)}</b> <span>Lv ${i.level}</span>${tagChips([...tags])}</div>`;
-    }).join('');
     this.menu.show({
       title: 'Paused',
-      body: `<div class="pause-body"><div class="stats">${stats}</div><div class="items">${items}</div></div>`,
+      body: this.partyDetails(),
       className: 'pause',
       options: [
         { html: '<div class="opt-title">Resume</div>', onSelect: () => this.resume() },
-        { html: '<div class="opt-title">Restart</div>', onSelect: () => this.startRun(this.character) },
+        { html: '<div class="opt-title">Restart</div>', onSelect: () => this.startRun(this.startTag) },
         { html: '<div class="opt-title">Quit to title</div>', onSelect: () => { this.teardown(); this.showTitle(); } },
       ],
       onBack: () => this.resume(),
@@ -293,7 +303,8 @@ export class Game {
   resume() { this.menu.hide(); this.state = 'playing'; }
 
   teardown() {
-    this.player = null;
+    this.drops?.dispose();
+    this.party = null;
     this.scene = new THREE.Scene();
     this.scene.background = this.data.color('background').three;
   }
@@ -302,7 +313,7 @@ export class Game {
   recordRunOnce() {
     if (this.recorded) return;
     this.recorded = true;
-    this.save = recordRun(this.save, { levelId: this.data.level.id, characterId: this.character.id, seconds: this.time, kills: this.kills, level: this.level, won: this.survived });
+    this.save = recordRun(this.save, { levelId: this.data.level.id, startTag: this.startTag, seconds: this.time, kills: this.kills, level: this.level, won: this.survived });
   }
 
   /** victory = the level's timer ran out (not in endless). */
@@ -314,19 +325,20 @@ export class Game {
     const options = [];
     if (victory && this.data.level.endless?.allowed) {
       options.push({
-        html: '<div class="opt-title">Keep going</div><div class="opt-desc">Endless mode: enemies stop getting stronger, the run lasts until you fall.</div>',
+        html: '<div class="opt-title">Keep going</div><div class="opt-desc">Endless mode: enemies stop getting stronger, the run lasts until your party falls.</div>',
         onSelect: () => { this.endless = true; this.resume(); },
       });
     }
     options.push(
-      { html: '<div class="opt-title">Try again</div>', onSelect: () => { this.recordRunOnce(); this.startRun(this.character); } },
-      { html: '<div class="opt-title">Choose character</div>', onSelect: () => { this.recordRunOnce(); this.teardown(); this.showTitle(); } },
+      { html: '<div class="opt-title">Try again</div><div class="opt-desc">Same starting tag</div>', onSelect: () => { this.recordRunOnce(); this.startRun(this.startTag); } },
+      { html: '<div class="opt-title">Choose a tag</div>', onSelect: () => { this.recordRunOnce(); this.teardown(); this.showTitle(); } },
     );
     this.menu.show({
-      title: victory ? 'You survived!' : this.survived ? 'Endless run over' : 'You died',
+      title: victory ? 'You survived!' : this.survived ? 'Endless run over' : 'Your party fell',
       subtitle: `${formatTime(this.time)} · level ${this.level} · ${this.kills} kills`,
       className: 'gameover',
       options,
     });
   }
 }
+

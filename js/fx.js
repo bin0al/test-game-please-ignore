@@ -107,4 +107,45 @@ export class Fx {
     f.mesh.rotation.y = -ang;
     f.mesh.position.set((x1 + x2) / 2, 0.5, (y1 + y2) / 2);
   }
+
+  /** Jagged lightning between two ground points. */
+  lightning(x1, y1, x2, y2, color, width = 0.07) {
+    const n = 4, pts = [[x1, y1]];
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1, px = -(y2 - y1) / len, py = (x2 - x1) / len;
+    for (let i = 1; i < n; i++) {
+      const t = i / n, j = (Math.random() - 0.5) * 0.5;
+      pts.push([x1 + (x2 - x1) * t + px * j, y1 + (y2 - y1) * t + py * j]);
+    }
+    pts.push([x2, y2]);
+    for (let i = 0; i < n; i++) {
+      const f = this.beam(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], width, color, 0.18);
+      f.mesh.position.y = 0.6;
+    }
+  }
+
+  /** Bright disc that pops and fades, for explosions. */
+  flashDisc(x, y, radius, color, life = 0.25) {
+    const mesh = new THREE.Mesh(this.discGeo, this.mat(color, 0.5));
+    mesh.rotation.x = -UP;
+    mesh.position.set(x, 0.03, y);
+    this.add(mesh, life, t => { mesh.scale.setScalar(radius * (0.6 + 0.4 * t)); mesh.material.opacity = 0.5 * (1 - t); });
+  }
+
+  /** Column of light from the sky. */
+  skyBeam(x, y, width, color, life = 0.35) {
+    const mesh = new THREE.Mesh(this.boxGeo, this.mat(color, 0.85));
+    mesh.scale.set(width, 12, width);
+    mesh.position.set(x, 6, y);
+    this.add(mesh, life, t => { mesh.material.opacity = 0.85 * (1 - t); mesh.scale.x = mesh.scale.z = width * (1 - t * 0.7); });
+    this.ring(x, y, width * 1.6, color, life);
+  }
+
+  /** Expanding ring that lingers for `life` and fades (zone outlines, storms). */
+  pulse(x, y, radius, color, life) {
+    const mesh = new THREE.Mesh(this.ringGeo, this.mat(color, 0.5));
+    mesh.rotation.x = -UP;
+    mesh.position.set(x, 0.05, y);
+    mesh.scale.setScalar(radius);
+    return this.add(mesh, life, t => { mesh.material.opacity = 0.5 * Math.min(1, (1 - t) * 4); });
+  }
 }
