@@ -1,9 +1,9 @@
-// Zoroastrianist (Occult, Blazing): sacred fire anywhere on the field.
+// Zoroastrian (Occult, Blazing): sacred fire anywhere on the field.
 import { ok, person, part, robe, cyl, oct, glow } from './kit.js';
 import { shadow } from './common.js';
 
 export default {
-  id: 'zoroastrianist', name: 'Zoroastrianist', tags: ['occult', 'blazing'],
+  id: 'zoroastrian', name: 'Zoroastrian', tags: ['occult', 'blazing'],
   description: "Believer in the purifying strength of fire, worshipper of Ahura Mazda. Doesn't drive Japanese cars.",
   ability: 'Sets random enemies ablaze, anywhere on the field, favoring those already suffering. When a teammate dies, sets every enemy alight.',
   hp: 9, cooldown: 2.2,

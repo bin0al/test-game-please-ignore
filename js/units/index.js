@@ -1,6 +1,6 @@
 // Every recruitable unit, in the order of docs/units/unit_details.csv.
 import alchemist from './alchemist.js';
-import zoroastrianist from './zoroastrianist.js';
+import zoroastrian from './zoroastrian.js';
 import esotericist from './esotericist.js';
 import neoplatonist from './neoplatonist.js';
 import kabbalist from './kabbalist.js';
@@ -32,7 +32,7 @@ import blowgunner from './blowgunner.js';
 import assassinsChemist from './assassinsChemist.js';
 
 export const UNITS = [
-  alchemist, zoroastrianist, esotericist, neoplatonist, kabbalist, deathCultist,
+  alchemist, zoroastrian, esotericist, neoplatonist, kabbalist, deathCultist,
   whiteMage, combatMedic, guardianAngel, homeopath,
   redPlumber, spaceBountyHunter, gloriousSunface, spaceArmyguy,
   meteorMage, firecaller, stormSummoner, shatterer, frostcaller, paralyzer,
