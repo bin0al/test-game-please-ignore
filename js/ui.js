@@ -98,7 +98,7 @@ export class Hud {
     this.set('hp', (p.hp / p.stats.maxHp).toFixed(3), v => this.el.hpfill.style.width = `${Math.max(0, v) * 100}%`);
     this.set('hpt', `${Math.ceil(p.hp * 10) / 10} / ${p.stats.maxHp}`, v => this.el.hptext.textContent = v);
     this.set('lvl', g.level, v => this.el.level.textContent = `Lv ${v}`);
-    this.set('time', formatTime(g.time), v => this.el.timer.textContent = v);
+    this.set('time', formatTime(g.time) + (g.endless ? ' · endless' : ''), v => this.el.timer.textContent = v);
     this.set('kills', g.kills, v => this.el.kills.textContent = `${v} kills`);
     this.set('items', g.inventory.version, () => {
       this.el['hud-items'].innerHTML = g.inventory.items.map(i =>

@@ -13,6 +13,7 @@
     "playerStart": { "walkable": true, "playerStart": true }
   },
   "durationSeconds": 600,
+  "endless": { "allowed": true, "scalingStopsAtDuration": true },
   "enemyHpGrowthPerMinute": 0.12,
   "maxEnemies": 350,
   "spawns": [

@@ -33,6 +33,16 @@ export class Enemies {
     this.shadows.frustumCulled = false;
     this.shadows.count = 0;
     g.scene.add(this.shadows);
+    // Health bars for damaged enemies: flat quads facing the camera, drawn on top of everything.
+    const bar = (color, order) => {
+      const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false }), cap);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.frustumCulled = false; m.renderOrder = order; m.count = 0;
+      g.scene.add(m);
+      return m;
+    };
+    this.barBack = bar(g.data.color('enemyHpBarBack').three, 10);
+    this.barFill = bar(g.data.color('enemyHpBar').three, 11);
     this.flashColor = g.data.color('enemyHit').three;
     this.poisonColor = g.data.color('fx.poison').three;
     this.burnColor = g.data.color('fx.fire').three;
@@ -45,7 +55,7 @@ export class Enemies {
 
   spawn(def, x, y) {
     const g = this.g;
-    const growth = 1 + (g.data.level.enemyHpGrowthPerMinute ?? 0) * (g.time / 60);
+    const growth = 1 + (g.data.level.enemyHpGrowthPerMinute ?? 0) * (g.scalingTime() / 60);
     const hp = def.hp * growth;
     this.list.push({
       id: this.nextId++, def, x, y, hp, maxHp: hp, radius: def.size, speed: def.moveSpeed, armor: def.armor,
@@ -65,9 +75,10 @@ export class Enemies {
     if (this.list.length >= lvl.maxEnemies) return;
     // Spawn just outside the visible area.
     const view = g.viewRadius();
+    const t = g.scalingTime();
     for (const s of lvl.spawns) {
-      if (g.time < s.fromSecond || g.time > s.toSecond) continue;
-      const k = (g.time - s.fromSecond) / Math.max(1, s.toSecond - s.fromSecond);
+      if (t < s.fromSecond || t > s.toSecond) continue;
+      const k = (t - s.fromSecond) / Math.max(1, s.toSecond - s.fromSecond);
       const rate = s.perSecondStart + (s.perSecondEnd - s.perSecondStart) * k;
       this.spawnAcc[s.enemy] = (this.spawnAcc[s.enemy] ?? 0) + rate * dt;
       while (this.spawnAcc[s.enemy] >= 1 && this.list.length < lvl.maxEnemies) {
@@ -161,6 +172,7 @@ export class Enemies {
       this._m.compose(this._p, this._q, this._s);
       this.shadows.setMatrixAt(sh++, this._m);
     }
+    this.renderBars();
     for (const m of Object.values(this.meshes)) {
       m.mesh.count = m.n;
       m.mesh.instanceMatrix.needsUpdate = true;
@@ -168,5 +180,25 @@ export class Enemies {
     }
     this.shadows.count = sh;
     this.shadows.instanceMatrix.needsUpdate = true;
+  }
+
+  renderBars() {
+    const q = this._barQ ??= new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.g.pitch);
+    let n = 0;
+    for (const e of this.list) {
+      if (e.hp >= e.maxHp) continue;
+      const w = Math.max(0.7, e.radius * 1.8), f = Math.max(0, e.hp / e.maxHp);
+      const y = e.radius * 2 + 0.55;
+      this._p.set(e.x, y, e.y);
+      this._s.set(w + 0.08, 0.16, 1);
+      this._m.compose(this._p, q, this._s);
+      this.barBack.setMatrixAt(n, this._m);
+      this._p.set(e.x - w / 2 + w * f / 2, y, e.y);
+      this._s.set(Math.max(0.001, w * f), 0.09, 1);
+      this._m.compose(this._p, q, this._s);
+      this.barFill.setMatrixAt(n, this._m);
+      n++;
+    }
+    for (const m of [this.barBack, this.barFill]) { m.count = n; m.instanceMatrix.needsUpdate = true; }
   }
 }

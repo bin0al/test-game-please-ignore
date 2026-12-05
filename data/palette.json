@@ -17,6 +17,8 @@
     "enemy.brick":     { "okhsl": [45, 0.30, 0.42] },
     "enemy.monolith":  { "okhsl": [350, 0.45, 0.40] },
     "enemyHit":        { "okhsl": [0, 0.0, 1.0] },
+    "enemyHpBar":      { "okhsl": [30, 0.35, 0.72] },
+    "enemyHpBarBack":  { "okhsl": [255, 0.20, 0.06] },
 
     "xp":              { "okhsl": [185, 0.65, 0.70] },
     "xpLarge":         { "okhsl": [215, 0.70, 0.72] },

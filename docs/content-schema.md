@@ -5,7 +5,7 @@ prints problems to the browser console as `[content]` warnings (a note in the co
 
 | File | What it holds |
 |---|---|
-| `game.json` | Item slots, level-up choices, XP curve, trigger depth limit, camera, debug keys |
+| `game.json` | Item slots, level-up choices, rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), XP curve, trigger depth limit, camera, debug keys |
 | `stats.json` | Player stats and how each one changes attacks |
 | `palette.json` | Named colors in okhsl `[hue°, saturation, lightness]` |
 | `statuses.json` | Status effects (poison, burn) |
@@ -135,6 +135,10 @@ triggers stop at `game.maxTriggerDepth`.
             "playerStart": { "walkable": true, "playerStart": true } },
 "spawns": [ { "enemy": "drifter", "fromSecond": 0, "toSecond": 600, "perSecondStart": 0.7, "perSecondEnd": 4 } ]
 ```
+
+`"endless": { "allowed": true, "scalingStopsAtDuration": true }` offers "Keep going" after
+surviving `durationSeconds`. With `scalingStopsAtDuration`, enemy HP growth and spawn rates stay
+at their `durationSeconds` values for the rest of the run.
 
 Colors missing from the legend are treated as walls. Spawn rates ramp linearly between their start
 and end values. Enemies spawn just off-screen, on tiles reachable from the player.

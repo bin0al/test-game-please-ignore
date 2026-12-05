@@ -91,11 +91,26 @@ export class Game {
     this.time = 0; this.kills = 0; this.level = 1; this.xp = 0;
     this.xpToNext = this.xpForLevel(1);
     this.pendingLevelUps = 0;
+    this.rerollsUsed = 0;
+    this.endless = false;
+    this.survived = false;
     for (const id of character.startingItems) this.inventory.add(this.data.items[id]);
     this.recomputeStats();
     this.player.hp = this.player.stats.maxHp;
     this.state = 'playing';
     this.hud.show(true);
+  }
+
+  /** Clock used for enemy HP growth and spawn rates. In endless mode it can stop at the level's duration. */
+  scalingTime() {
+    const lvl = this.data.level;
+    return this.endless && lvl.endless?.scalingStopsAtDuration ? Math.min(this.time, lvl.durationSeconds) : this.time;
+  }
+
+  rerollsLeft() {
+    const r = this.data.game.levelUpRerolls;
+    if (!r) return 0;
+    return r.unlimited ? Infinity : Math.max(0, r.perRun - this.rerollsUsed);
   }
 
   xpForLevel(n) { const c = this.data.game.xpCurve; return c.firstLevel + c.increasePerLevel * (n - 1); }
@@ -161,7 +176,7 @@ export class Game {
     this.gems.update(dt);
     this.fx.update(dt);
 
-    if (this.time >= this.data.level.durationSeconds) { this.endRun(true); return; }
+    if (!this.endless && this.time >= this.data.level.durationSeconds) { this.endRun(true); return; }
     if (this.pendingLevelUps > 0) this.openLevelUp();
   }
 
@@ -207,7 +222,7 @@ export class Game {
     });
   }
 
-  openLevelUp() {
+  openLevelUp(rerolled = false) {
     this.state = 'levelup';
     const offers = this.inventory.offers(this.rng, this.data.game.levelUpChoices);
     const options = offers.map(o => {
@@ -229,7 +244,15 @@ export class Game {
         onSelect: () => { this.player.heal(fb.heal); this.finishLevelUp(); },
       });
     }
+    const left = this.rerollsLeft();
+    if (offers.length && left > 0) {
+      options.push({
+        html: `<div class="opt-title reroll">Reroll <span class="opt-sub">${left === Infinity ? 'unlimited' : `${left} left`}</span></div>`,
+        onSelect: () => { this.rerollsUsed++; this.openLevelUp(true); },
+      });
+    }
     this.menu.show({ title: `Level ${this.level - this.pendingLevelUps + 1}`, subtitle: 'Choose one', options, className: 'levelup' });
+    if (rerolled) this.menu.select(options.length - 1); // keep the cursor on Reroll for quick repeats
   }
 
   finishLevelUp() {
@@ -271,17 +294,35 @@ export class Game {
     this.scene.background = this.data.color('background').three;
   }
 
-  endRun(won) {
+  /** Saves the finished run once. Called when the player leaves the end screen or dies in endless. */
+  recordRunOnce() {
+    if (this.recorded) return;
+    this.recorded = true;
+    this.save = recordRun(this.save, { levelId: this.data.level.id, characterId: this.character.id, seconds: this.time, kills: this.kills, level: this.level, won: this.survived });
+  }
+
+  /** victory = the level's timer ran out (not in endless). */
+  endRun(victory) {
     this.state = 'gameover';
-    this.save = recordRun(this.save, { levelId: this.data.level.id, characterId: this.character.id, seconds: this.time, kills: this.kills, level: this.level, won });
+    this.recorded = false;
+    if (victory) this.survived = true;
+    else this.recordRunOnce();
+    const options = [];
+    if (victory && this.data.level.endless?.allowed) {
+      options.push({
+        html: '<div class="opt-title">Keep going</div><div class="opt-desc">Endless mode: enemies stop getting stronger, the run lasts until you fall.</div>',
+        onSelect: () => { this.endless = true; this.resume(); },
+      });
+    }
+    options.push(
+      { html: '<div class="opt-title">Try again</div>', onSelect: () => { this.recordRunOnce(); this.startRun(this.character); } },
+      { html: '<div class="opt-title">Choose character</div>', onSelect: () => { this.recordRunOnce(); this.teardown(); this.showTitle(); } },
+    );
     this.menu.show({
-      title: won ? 'You survived!' : 'You died',
+      title: victory ? 'You survived!' : this.survived ? 'Endless run over' : 'You died',
       subtitle: `${formatTime(this.time)} · level ${this.level} · ${this.kills} kills`,
       className: 'gameover',
-      options: [
-        { html: '<div class="opt-title">Try again</div>', onSelect: () => this.startRun(this.character) },
-        { html: '<div class="opt-title">Choose character</div>', onSelect: () => { this.teardown(); this.showTitle(); } },
-      ],
+      options,
     });
   }
 }

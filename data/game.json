@@ -2,6 +2,7 @@
   "startingLevel": "demo",
   "itemSlots": { "weapon": 4, "passive": 4 },
   "levelUpChoices": 3,
+  "levelUpRerolls": { "unlimited": true, "perRun": 3 },
   "xpCurve": { "firstLevel": 5, "increasePerLevel": 6 },
   "maxTriggerDepth": 4,
   "playerInvulnerabilitySeconds": 0.6,
