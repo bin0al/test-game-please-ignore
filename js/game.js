@@ -6,17 +6,10 @@ import { UNITS } from './units/index.js';
 import { TAGS, TAG_BY_ID, TIER_COUNTS } from './tags.js';
 import { Combat } from './combat.js';
 import { Enemies } from './enemies.js';
-import { Gems, Drops } from './pickups.js';
+import { Gems, Drops, describePickup } from './pickups.js';
 import { Fx } from './fx.js';
 import { Menu, Hud, formatTime, esc } from './ui.js';
 import { loadSave, recordRun } from './save.js';
-
-/** Basic items, offered only once the party is full. */
-const BASIC_ITEMS = [
-  { id: 'rations', name: 'Rations', description: 'Every unit recovers 4 HP.', apply: g => { for (const u of g.party.units) g.combat.heal(u, 4); } },
-  { id: 'whetstone', name: 'Whetstone', description: '+5% damage for the whole party, for the rest of the run.', apply: g => { g.partyBonus.damage += 0.05; } },
-  { id: 'drillManual', name: 'Drill Manual', description: '+5% attack speed for the whole party, for the rest of the run.', apply: g => { g.partyBonus.attackSpeed += 0.05; } },
-];
 
 export class Game {
   constructor(data, renderer, input, dom) {
@@ -79,7 +72,6 @@ export class Game {
     this.map.buildMeshes(this.scene);
     this.fx = new Fx(this.scene);
     this.partyBuffs = [];
-    this.partyBonus = { damage: 0, attackSpeed: 0 };
     this.time = 0; this.kills = 0; this.level = 1; this.xp = 0;
     this.combat = new Combat(this);
     this.party = new Party(this);
@@ -224,13 +216,22 @@ export class Game {
     }).join('')}</div>`;
   }
 
+  shuffle(list) {
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+    return list;
+  }
+
+  /** Units first; ground items (the drop pickups) only fill slots no unit can. */
   offers(n) {
     const party = this.party, pool = [];
     if (!party.full) for (const def of UNITS) if (!party.has(def.id)) pool.push({ type: 'recruit', def });
     for (const u of party.units) if (u.level < MAX_LEVEL) pool.push({ type: 'level', unit: u });
-    if (party.full) for (const item of BASIC_ITEMS) pool.push({ type: 'item', item });
-    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-    return pool.slice(0, n);
+    const offers = this.shuffle(pool).slice(0, n);
+    if (offers.length < n) {
+      const items = this.shuffle(Object.entries(this.data.drops.pickups).map(([id, def]) => ({ type: 'item', id, def })));
+      offers.push(...items.slice(0, n - offers.length));
+    }
+    return offers;
   }
 
   openLevelUp(rerolled = false) {
@@ -249,15 +250,15 @@ export class Game {
       };
       if (o.type === 'level') return {
         html: `<div class="opt-head"><span class="opt-title">${esc(o.unit.name)}</span><span class="opt-sub">Lv ${o.unit.level} → ${o.unit.level + 1}</span></div>
-               <div class="opt-desc">+30% damage and effect strength, +20% max HP.</div>${this.unitTags(o.unit.def, false)}`,
+               <div class="opt-desc">${esc(o.unit.def.ability)}</div><div class="opt-flavor">${esc(o.unit.def.description)}</div>
+               <div class="opt-desc up">+30% damage and effect strength, +20% max HP.</div>${this.unitTags(o.unit.def, false)}`,
         onSelect: () => { this.party.levelUp(o.unit); this.finishLevelUp(); },
       };
       return {
-        html: `<div class="opt-head"><span class="opt-title">${esc(o.item.name)}</span><span class="opt-sub">Item</span></div><div class="opt-desc">${esc(o.item.description)}</div>`,
-        onSelect: () => { o.item.apply(this); this.finishLevelUp(); },
+        html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">Item</span></div><div class="opt-desc">${esc(describePickup(o.def))}</div>`,
+        onSelect: () => { this.drops.applyPickup(o.id, o.def); this.finishLevelUp(); },
       };
     });
-    if (!options.length) options.push({ html: `<div class="opt-title">${esc(BASIC_ITEMS[0].name)}</div><div class="opt-desc">${esc(BASIC_ITEMS[0].description)}</div>`, onSelect: () => { BASIC_ITEMS[0].apply(this); this.finishLevelUp(); } });
     const left = this.rerollsLeft();
     if (offers.length && left > 0) {
       options.push({
@@ -266,8 +267,16 @@ export class Game {
       });
     }
     const size = `Party ${this.party.units.length}/${MAX_PARTY}`;
-    this.menu.show({ title: `Level ${this.level - this.pendingLevelUps + 1}`, subtitle: `Choose one · ${size}`, options, className: 'levelup' });
+    this.menu.show({ title: `Level ${this.level - this.pendingLevelUps + 1}`, subtitle: `Choose one · ${size}`, options, className: 'levelup', aside: this.tagSummary() });
     if (rerolled) this.menu.select(options.length - 1); // keep the cursor on Reroll for quick repeats
+  }
+
+  /** Side panel on the level-up screen: every tag the party has, with its tiers. */
+  tagSummary() {
+    const tags = TAGS.filter(t => this.party.counts[t.id]).sort((a, b) => this.party.counts[b.id] - this.party.counts[a.id]);
+    if (!tags.length) return '';
+    return `<h3>Your tags</h3>${tags.map(t => `<div class="side-tag"><div class="opt-head"><span class="opt-title">${esc(t.name)}</span><span class="opt-sub">${this.party.counts[t.id]} unit${this.party.counts[t.id] > 1 ? 's' : ''}</span></div>
+      <div class="opt-flavor">${esc(t.description)}</div>${this.tierList(t, this.party.counts[t.id])}</div>`).join('')}`;
   }
 
   finishLevelUp() {

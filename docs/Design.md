@@ -12,7 +12,8 @@ The player recruits units into a party, inspired by the traincar-and-tag system 
 - **Party cap: 7 units.** Each unit has its own HP and its own unique attack. The run ends when every unit has fallen.
 - **Units die for the rest of the run** (Guardian Angel aside), but can be offered and recruited again.
 - **Starting a run:** the player picks one tag from the full tag list (with descriptions). They start with a random unit that has that tag. No-win starts are acceptable: they cost little time and still teach what a tag can and can't do.
-- **Level-ups** offer new units and level-ups for units already in the party (picking a unit you already have levels it up, up to level 5). Once the party is full, only level-ups for existing units and a few basic items are offered.
+- **Level-ups** offer new units and level-ups for units already in the party (picking a unit you already have levels it up, up to level 5). Once the party is full, only level-ups for existing units are offered. Ground items (the random drops) fill any choices that units can't. The level-up screen shows every tag the party has, with its count and tiers, beside the choices.
+- **Formation:** the party turns to face its move direction, led by the first unit (the starting unit, or the next in line if it falls).
 - **Unit HP is set per unit**, in ways that make intuitive sense, with as much variety between units as balance allows.
 - **Attack speed** is global and also governs the delay between individual shots of Ballistic units. Ballistic units additionally have a magazine and a reload delay when it empties, set per unit (Railgunner reloads slowly, Magic Gunslinger quickly).
 - **Relics** (a more dynamic replacement for passives) will come later.

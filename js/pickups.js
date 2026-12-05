@@ -168,6 +168,19 @@ const MODELS = {
   },
 };
 
+/** Player-facing text for a pickup's effects, used on level-up offers. */
+export function describePickup(def) {
+  return (def.effects ?? []).map(e => {
+    switch (e.type) {
+      case 'heal': return `Heals your most hurt unit ${e.amount} HP.`;
+      case 'healPercent': return `Heals your most hurt unit ${Math.round(e.percent * 100)}% of its max HP.`;
+      case 'buff': return `+${Math.round(e.value * 100)}% ${e.stat === 'attackSpeed' ? 'attack speed' : e.stat} for the party, ${e.durationSeconds}s.`;
+      case 'collectAll': return 'Pulls every XP gem and item on the map to you.';
+      default: return '';
+    }
+  }).join(' ');
+}
+
 export class Drops {
   constructor(g) {
     this.g = g;
@@ -260,23 +273,28 @@ export class Drops {
   }
 
   collect(o) {
+    this.applyPickup(o.id, o.def);
+    this.g.fx.ring(this.g.party.x, this.g.party.y, 1.3, this.glowColor, 0.35);
+  }
+
+  /** Runs a pickup's effects (from the ground, or chosen on level-up). */
+  applyPickup(id, def) {
     const g = this.g, pl = g.party;
     const lines = [];
-    for (const e of o.def.effects ?? []) {
+    for (const e of def.effects ?? []) {
       switch (e.type) {
         // Healing drops go to the most hurt unit.
         case 'heal': { const u = pl.mostHurt(); if (u) g.combat.heal(u, e.amount); lines.push(`+${e.amount} HP`); break; }
         case 'healPercent': { const u = pl.mostHurt(); if (u) g.combat.heal(u, u.maxHp * e.percent); break; }
         // Buff drops affect the whole party.
         case 'buff':
-          g.addPartyBuff({ key: `drop:${o.id}:${e.stat}`, stat: e.stat, value: e.value, duration: e.durationSeconds });
+          g.addPartyBuff({ key: `drop:${id}:${e.stat}`, stat: e.stat, value: e.value, duration: e.durationSeconds });
           lines.push(`+${Math.round(e.value * 100)}% ${e.stat === 'attackSpeed' ? 'attack speed' : e.stat} for ${e.durationSeconds}s`);
           break;
         case 'collectAll': g.gems.collectAll(); this.collectAll(); break;
       }
     }
-    g.hud.toast(lines.length ? `${o.def.name}: ${lines.join(', ')}` : o.def.name);
-    g.fx.ring(pl.x, pl.y, 1.3, this.glowColor, 0.35);
+    g.hud.toast(lines.length ? `${def.name}: ${lines.join(', ')}` : def.name);
   }
 
   render() {

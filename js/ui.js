@@ -13,7 +13,8 @@ export class Menu {
   }
 
   /** options: [{ html, onSelect }] */
-  show({ title, subtitle = '', body = '', options, onBack = null, className = '' }) {
+  /** aside: optional HTML for a reference panel beside the menu (not selectable). */
+  show({ title, subtitle = '', body = '', options, onBack = null, className = '', aside = '' }) {
     this.options = options;
     this.onBack = onBack;
     this.index = 0;
@@ -26,7 +27,7 @@ export class Menu {
         ${body}
         <div class="options">${options.map((o, i) => `<button class="option" data-i="${i}">${o.html}</button>`).join('')}</div>
         <p class="hint">${onBack ? '↑↓ choose · A / Enter select · B / Esc back' : '↑↓ choose · A / Enter select'}</p>
-      </div>`;
+      </div>${aside ? `<aside class="menu-side">${aside}</aside>` : ''}`;
     this.root.style.display = 'flex';
     this.buttons = [...this.root.querySelectorAll('.option')];
     this.buttons.forEach((b, i) => {

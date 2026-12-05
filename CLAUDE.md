@@ -56,8 +56,8 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 ## Settled design decisions
 - Party of up to 7 units steered together; each unit has its own HP; the run ends when all fall.
   Dead units stay dead (except Guardian Angel revives) but can be recruited again.
-- Picking a unit you already have levels it up (max 5). A full party is offered only level-ups
-  and basic items. Runs start by picking a tag; you get a random unit with it.
+- Picking a unit you already have levels it up (max 5). A full party is offered only level-ups;
+  ground-drop items fill choices units can't. The formation faces the move direction, first unit leading. Runs start by picking a tag; you get a random unit with it.
 - Tag tiers at 2/3/4 unique units, all reached tiers active. Buffs that name their tag affect only
   those units; others affect the whole party. Interdimensional tiers are deliberate penalties.
 - Ballistic units: attack speed sets the shot interval; magazine and reload are per unit.

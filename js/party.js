@@ -9,8 +9,11 @@ export const MAX_LEVEL = 5;
 const LEVEL_DAMAGE = 0.3, LEVEL_HP = 0.2;
 const PARTY_SPEED = 4;
 const UNIT_INVULN = 0.5;
-// Formation slots around the leader: center, then a ring.
-const SLOTS = [[0, 0], ...Array.from({ length: 6 }, (_, i) => [Math.cos(i / 6 * Math.PI * 2 + Math.PI / 2) * 1.05, Math.sin(i / 6 * Math.PI * 2 + Math.PI / 2) * 1.05])];
+// Formation slots relative to the leader point, in move-direction space (+x is forward). The first
+// unit leads at the tip; the rest fill a hexagon behind it, nearest slots first.
+const SPACING = 1.05, H = SPACING * Math.sqrt(3) / 2;
+const SLOTS = [[0, 0], [-SPACING, 0], [-SPACING / 2, H], [-SPACING / 2, -H], [-SPACING * 1.5, H], [-SPACING * 1.5, -H], [-SPACING * 2, 0]];
+const FORMATION_TURN = 6; // radians per second the formation swings toward the move direction
 
 export class Unit {
   constructor(g, def, x, y) {
@@ -52,7 +55,7 @@ export class Unit {
   /** All damage percent bonuses, added together. */
   damageMult() {
     const m = this.mods, g = this.g;
-    return Math.max(0.1, 1 + LEVEL_DAMAGE * (this.level - 1) + this.buffTotal('damage') + g.partyBonus.damage + g.partyBuffTotal('damage')
+    return Math.max(0.1, 1 + LEVEL_DAMAGE * (this.level - 1) + this.buffTotal('damage') + g.partyBuffTotal('damage')
       + (this.hasTag('arcane') ? m.arcaneDamage : 0) + (this.hasTag('interdimensional') ? m.interdimensionalDamage : 0));
   }
   dmg(base) { return base * this.damageMult(); }
@@ -60,7 +63,7 @@ export class Unit {
   power(base) { return base * (1 + LEVEL_DAMAGE * (this.level - 1)); }
   attackSpeed() {
     const m = this.mods, g = this.g;
-    return this.buffTotal('attackSpeed') + m.attackSpeed + g.partyBonus.attackSpeed + g.partyBuffTotal('attackSpeed') + (this.hasTag('arcane') ? m.arcaneAttackSpeed : 0);
+    return this.buffTotal('attackSpeed') + m.attackSpeed + g.partyBuffTotal('attackSpeed') + (this.hasTag('arcane') ? m.arcaneAttackSpeed : 0);
   }
   cooldown(base) { return base / Math.max(0.2, 1 + this.attackSpeed()); }
   range(base) { return base === Infinity ? base : base * (1 + this.mods.range); }
@@ -149,6 +152,7 @@ export class Party {
     this.units = [];
     this.leader = { x: g.map.start.x, y: g.map.start.y, radius: 0.35 };
     this.facing = Math.PI / 2;
+    this.heading = this.facing; // formation direction; eases toward `facing`
     this.counts = {};
     this.mods = computeMods({});
     this.statsDirty = false;
@@ -167,6 +171,12 @@ export class Party {
     this._m = new THREE.Matrix4(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
   }
 
+  /** World offset of formation slot i, rotated to the formation's heading. */
+  slotOffset(i) {
+    const [ox, oy] = SLOTS[i] ?? [0, 0], c = Math.cos(this.heading), s = Math.sin(this.heading);
+    return [ox * c - oy * s, ox * s + oy * c];
+  }
+
   get x() { return this.leader.x; }
   get y() { return this.leader.y; }
   get alive() { return this.units.length > 0; }
@@ -174,8 +184,8 @@ export class Party {
   has(defId) { return this.units.some(u => u.def.id === defId); }
 
   recruit(def) {
-    const slot = SLOTS[this.units.length] ?? [0, 0];
-    const u = new Unit(this.g, def, this.leader.x + slot[0], this.leader.y + slot[1]);
+    const [sx, sy] = this.slotOffset(this.units.length);
+    const u = new Unit(this.g, def, this.leader.x + sx, this.leader.y + sy);
     this.units.push(u);
     this.recount();
     this.g.fx.ring(u.x, u.y, 1.2, this.g.combat.colors.buff, 0.5);
@@ -242,6 +252,8 @@ export class Party {
       this.facing = Math.atan2(move.y, move.x);
     }
     g.map.collide(L, L.radius);
+    const turn = Math.atan2(Math.sin(this.facing - this.heading), Math.cos(this.facing - this.heading));
+    this.heading += Math.sign(turn) * Math.min(Math.abs(turn), FORMATION_TURN * dt);
     if (this.mods.cleanseEverySeconds) {
       this.cleanseTimer += dt;
       if (this.cleanseTimer >= this.mods.cleanseEverySeconds) {
@@ -251,7 +263,7 @@ export class Party {
     } else this.cleanseTimer = 0;
 
     this.units.forEach((u, i) => {
-      const [ox, oy] = SLOTS[i] ?? [0, 0];
+      const [ox, oy] = this.slotOffset(i);
       const tx = L.x + ox, ty = L.y + oy;
       const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy);
       if (d > 6) { u.x = tx; u.y = ty; }
