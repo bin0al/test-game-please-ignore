@@ -1,0 +1,13 @@
+{
+  "startingLevel": "demo",
+  "itemSlots": { "weapon": 4, "passive": 4 },
+  "levelUpChoices": 3,
+  "xpCurve": { "firstLevel": 5, "increasePerLevel": 6 },
+  "maxTriggerDepth": 4,
+  "playerInvulnerabilitySeconds": 0.6,
+  "summonInvulnerabilitySeconds": 0.5,
+  "camera": { "viewHeight": 20, "pitchDegrees": 55 },
+  "gems": { "mergeRadius": 1.0, "collectRadius": 0.45, "flySpeed": 14 },
+  "levelUpFallback": { "name": "Bandage", "description": "Restore 3 HP.", "heal": 3 },
+  "debug": { "instantLevelUpKey": "KeyL", "godModeKey": "KeyG" }
+}

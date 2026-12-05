@@ -1,0 +1,172 @@
+// Enemies: spawning from the level's timeline, flow-field movement, contact damage, rendering.
+// One InstancedMesh per enemy type, plus one shared InstancedMesh for all fake shadows.
+import * as THREE from 'three';
+import { SpatialHash } from './spatial.js';
+
+const GEOMETRY = {
+  octahedron: () => new THREE.OctahedronGeometry(1),
+  cube: () => new THREE.BoxGeometry(1.25, 1.25, 1.25),
+  torus: () => new THREE.TorusGeometry(0.75, 0.3, 6, 12),
+};
+
+export class Enemies {
+  constructor(g) {
+    this.g = g;
+    this.list = [];
+    this.hash = new SpatialHash(2);
+    this.nextId = 1;
+    this.spawnAcc = {};
+    const cap = g.data.level.maxEnemies;
+    this.meshes = {};
+    for (const def of Object.values(g.data.enemyById)) {
+      const make = GEOMETRY[def.shape];
+      if (!make) console.warn(`[content] Enemy "${def.id}": unknown shape "${def.shape}".`);
+      const mesh = new THREE.InstancedMesh((make ?? GEOMETRY.cube)(), new THREE.MeshLambertMaterial({ flatShading: true }), cap);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.setColorAt(0, new THREE.Color());
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      g.scene.add(mesh);
+      this.meshes[def.id] = { mesh, base: g.data.color(def.color).three, n: 0 };
+    }
+    this.shadows = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: g.data.color('shadow').three, transparent: true, opacity: 0.45, depthWrite: false }), cap);
+    this.shadows.frustumCulled = false;
+    this.shadows.count = 0;
+    g.scene.add(this.shadows);
+    this.flashColor = g.data.color('enemyHit').three;
+    this.poisonColor = g.data.color('fx.poison').three;
+    this.burnColor = g.data.color('fx.fire').three;
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
+    this._flow = { x: 0, y: 0 };
+    this._near = [];
+  }
+
+  reset() { this.list = []; this.spawnAcc = {}; this.hash.clear(); }
+
+  spawn(def, x, y) {
+    const g = this.g;
+    const growth = 1 + (g.data.level.enemyHpGrowthPerMinute ?? 0) * (g.time / 60);
+    const hp = def.hp * growth;
+    this.list.push({
+      id: this.nextId++, def, x, y, hp, maxHp: hp, radius: def.size, speed: def.moveSpeed, armor: def.armor,
+      damage: def.damage, xp: def.xp, statuses: new Map(), speedMultiplier: 1, armorReduction: 0,
+      flash: 0, dead: false, phase: g.rng() * 10, lastSummonHit: -99,
+    });
+  }
+
+  kill(e) {
+    e.dead = true;
+    this.g.onEnemyKilled(e);
+  }
+
+  updateSpawning(dt) {
+    const g = this.g;
+    const lvl = g.data.level;
+    if (this.list.length >= lvl.maxEnemies) return;
+    // Spawn just outside the visible area.
+    const view = g.viewRadius();
+    for (const s of lvl.spawns) {
+      if (g.time < s.fromSecond || g.time > s.toSecond) continue;
+      const k = (g.time - s.fromSecond) / Math.max(1, s.toSecond - s.fromSecond);
+      const rate = s.perSecondStart + (s.perSecondEnd - s.perSecondStart) * k;
+      this.spawnAcc[s.enemy] = (this.spawnAcc[s.enemy] ?? 0) + rate * dt;
+      while (this.spawnAcc[s.enemy] >= 1 && this.list.length < lvl.maxEnemies) {
+        this.spawnAcc[s.enemy] -= 1;
+        const pt = g.map.spawnPoint(g.player.x, g.player.y, view + 1, view + 4, g.rng);
+        if (pt) this.spawn(g.data.enemyById[s.enemy], pt.x, pt.y);
+      }
+    }
+  }
+
+  update(dt) {
+    const g = this.g, player = g.player, map = g.map;
+    map.updateFlow(player.x, player.y);
+    this.updateSpawning(dt);
+
+    // Statuses first (they can kill)
+    for (const e of this.list) if (!e.dead && e.statuses.size) g.combat.tickStatuses(e, dt);
+    this.list = this.list.filter(e => !e.dead);
+
+    this.hash.clear();
+    for (const e of this.list) this.hash.insert(e);
+
+    const summons = g.summons.list.filter(s => s.alive);
+    for (const e of this.list) {
+      // Pick a target: the player, unless a taunting summon is close.
+      let tx = player.x, ty = player.y, direct = false;
+      for (const s of summons) {
+        if (s.tauntRadius > 0 && (e.x - s.x) ** 2 + (e.y - s.y) ** 2 <= s.tauntRadius ** 2) { tx = s.x; ty = s.y; direct = true; break; }
+      }
+      let dx = tx - e.x, dy = ty - e.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      dx /= dist; dy /= dist;
+      if (!direct && dist > 2) {
+        const f = map.flowDirection(e.x, e.y, this._flow);
+        if (f && !map.lineClear(e.x, e.y, tx, ty)) { dx = f.x; dy = f.y; }
+      }
+      // Separation from neighbors
+      let sx = 0, sy = 0;
+      this.hash.query(e.x, e.y, e.radius + 1, o => {
+        if (o === e) return;
+        const ox = e.x - o.x, oy = e.y - o.y, d2 = ox * ox + oy * oy, rr = e.radius + o.radius;
+        if (d2 < rr * rr && d2 > 1e-6) { const d = Math.sqrt(d2), push = (rr - d) / rr; sx += ox / d * push; sy += oy / d * push; }
+      });
+      const speed = e.speed * e.speedMultiplier;
+      e.x += (dx * speed + sx * 2.5) * dt;
+      e.y += (dy * speed + sy * 2.5) * dt;
+      map.collide(e, e.radius * 0.9);
+
+      // Contact with player
+      const pr = e.radius + player.radius;
+      if ((e.x - player.x) ** 2 + (e.y - player.y) ** 2 < pr * pr) player.takeDamage(e.damage);
+      // Contact with summons
+      for (const s of summons) {
+        const rr = e.radius + s.radius;
+        if ((e.x - s.x) ** 2 + (e.y - s.y) ** 2 >= rr * rr) continue;
+        s.takeDamage(e.damage);
+        if (s.contactDamage > 0 && g.time - e.lastSummonHit >= s.contactInterval) {
+          e.lastSummonHit = g.time;
+          g.combat.damageEnemy(e, s.contactDamage, s.attackParams, s.src);
+        }
+      }
+      e.flash -= dt;
+    }
+    this.list = this.list.filter(e => !e.dead);
+    this.hash.clear();
+    for (const e of this.list) this.hash.insert(e);
+  }
+
+  render() {
+    const t = this.g.time;
+    for (const m of Object.values(this.meshes)) m.n = 0;
+    let sh = 0;
+    for (const e of this.list) {
+      const m = this.meshes[e.def.id];
+      const bob = Math.sin(t * 3 + e.phase) * 0.12;
+      this._e.set(t * 0.9 + e.phase, t * 1.4 + e.phase, 0);
+      this._q.setFromEuler(this._e);
+      this._p.set(e.x, e.radius + 0.25 + bob, e.y);
+      this._s.setScalar(e.radius);
+      this._m.compose(this._p, this._q, this._s);
+      m.mesh.setMatrixAt(m.n, this._m);
+      const c = this._c.copy(m.base);
+      if (e.statuses.has('poison')) c.lerp(this.poisonColor, 0.5);
+      else if (e.statuses.has('burn')) c.lerp(this.burnColor, 0.5);
+      if (e.flash > 0) c.lerp(this.flashColor, 0.8);
+      m.mesh.setColorAt(m.n, c);
+      m.n++;
+      this._q.setFromAxisAngle(this._axis ??= new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+      this._p.set(e.x, 0.011, e.y);
+      this._s.setScalar(e.radius * (0.9 - bob * 0.5));
+      this._m.compose(this._p, this._q, this._s);
+      this.shadows.setMatrixAt(sh++, this._m);
+    }
+    for (const m of Object.values(this.meshes)) {
+      m.mesh.count = m.n;
+      m.mesh.instanceMatrix.needsUpdate = true;
+      if (m.mesh.instanceColor) m.mesh.instanceColor.needsUpdate = true;
+    }
+    this.shadows.count = sh;
+    this.shadows.instanceMatrix.needsUpdate = true;
+  }
+}

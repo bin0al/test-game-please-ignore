@@ -6,55 +6,56 @@ https://bin0al.github.io/test-game-please-ignore/
 Claude writes most of the code; Travis handles design and direction. Keep setup and
 tooling minimal: environment/workflow overhead has hurt motivation on past projects.
 
+Travis's design notes: `docs/Design.md` (read it before design-related work; it wins over this file).
+Content format reference: `docs/content-schema.md` (keep it in sync with the engine).
+
 ## Requirements
 - Playable in the browser via GitHub Pages (project site, not the user github.io site)
+- Targets PC + controller first (Xbox layout), also mouse/keyboard and mobile touch
+  (drag anywhere for a virtual joystick). Menus: up/down moves, A confirms, B backs out;
+  left/right only adjusts a value, never moves between items.
 - Saved progress (localStorage, versioned save object, references content by stable ID)
-- Controller support via the Gamepad API; keyboard and gamepad share one input layer
 
 ## Architecture
 - Plain JavaScript ES modules + HTML. No framework, no bundler, no build step.
 - Three.js loaded from a CDN via an import map (do not use Vite; it conflicts with the import map approach).
 - Use relative paths everywhere (`./js/game.js`, not `/js/game.js`) since the site lives in a subfolder.
 - `.nojekyll` is at the repo root; keep it.
-- Local dev: `npm run dev` runs browser-sync with live reload:
-  `npx browser-sync start --server --files "**/*.{html,js,json,png}"`
+- Local dev: `npm run dev` (browser-sync with live reload on port 3000).
+- `js/`: `main` boot, `game` state machine and run setup, `data` loading and validation,
+  `items` upgrade paths and final attack params, `combat` attacks/projectiles/damage/triggers,
+  `enemies`, `summons`, `player`, `person` (character model), `pickups` (XP), `map`,
+  `spatial`, `fx`, `ui`, `input`, `save`, `color` (OKHSL/OKHSV).
+- Debug keys: L = instant level-up, G = god mode. `window.game` is exposed for console poking.
 
 ## Visual style
-- Extremely simple low-poly 3D, all built in code (no asset files needed).
-- Enemies: basic floating shapes (octahedron, cube, torus), flat shading, bob-and-spin animation.
-- Player: a bendy "restroom sign person": sphere head, capsule body, limbs as tubes along
-  curves rebuilt per frame, walk cycle driven by sine waves.
-- Levels: tiles extruded from the map grid, fog to hide the edges.
-- Fake shadows with dark circles instead of shadow maps.
+- Extremely simple low-poly 3D, all built in code. Orthographic camera at a fixed tilt.
+- Colors come from `data/palette.json` in okhsl. Bright, saturated colors only where the
+  player's attention is required (e.g. player flashing red when hurt).
+- Enemies: floating shapes (octahedron, cube, torus), flat shading, bob and spin.
+- Player: bendy "restroom sign person" with tube limbs rebuilt per frame.
+- Levels: walls extruded from the map grid. Fake shadows are dark circles.
 
 ## Performance
 - Game logic runs on a flat 2D plane; 3D is for rendering only.
-- One InstancedMesh per enemy type (draw calls are the bottleneck, not polygons).
-- Spatial hashing for collisions.
+- One InstancedMesh per enemy type and per projectile shape.
+- Spatial hashing for collisions; enemies path around walls with a BFS flow field.
 
 ## Data-driven content
-Weapons, passives, characters and levels are defined in JSON; maps are bitmap PNGs
-read pixel-by-pixel with a color → tile legend defined in JSON.
+- Weapons, passives, characters, enemies, statuses, levels and stats are JSON in `data/`.
+  Maps are PNGs read pixel by pixel through each level's color legend.
+- Weapons and passives share one schema: forms (with `extends`), attacks (pattern + params),
+  triggers (event + conditions + effects), and an upgrade tree where each level-up branch
+  is its own card.
+- Prefer explicit, clearly named JSON keys over hidden behavior. Don't let the JSON grow
+  into a scripting language.
+- Every damage source records its item and trigger depth; trigger chains stop at
+  `game.maxTriggerDepth`.
 
-- Weapons = firing pattern (radial, aimed, orbit, aura, beam, drop) + projectile behavior
-  (pierce, bounce, homing, lifetime) + numeric params.
-- Weapons and passives share one vocabulary: triggers (onHit, onDamaged, onKill, onTimer,
-  onLevelUp, onPickup...), conditions (HP threshold, chance, cooldown, tag match), and
-  effects (temporary buff, spawn projectiles, teleport, invincibility, heal, status effect).
-- Upgrades are tagged modifiers, e.g. `{"stat": "damage", "op": "mult", "value": 1.1, "tags": ["fire"]}`.
-- Evolutions are recipes: weapon ID + passive ID → new weapon ID.
-- Escape hatch for rare cases: `"behavior": "custom:<name>"` points at a JS function.
-  Don't let the JSON grow into a scripting language.
-- Every projectile records its source and the trigger that spawned it; enforce a recursion
-  depth limit on trigger chains.
-- Stable string IDs for all content.
-
-## Open design decisions (being worked out before core development)
-- Base stat list (damage, area, projectile count, projectile speed, pierce, cooldown, duration...)
-- Stat stacking formula: which bonuses are additive vs multiplicative
-- Buff behavior on retrigger: refresh, stack, or cap
-- ~10 example weapons and ~10 example passives to validate the schema
-
-## Next milestone
-Placeholder index.html + package.json dev script, then a playable slice with 2–3 weapons
-to test the JSON schema.
+## Settled design decisions
+- HP and damage are fractional. All bonuses stack additively, including item upgrades
+  and player stats: `(base + adds) × (1 + percents) ÷ (1 + attack speed)`.
+- Defense/armor is flat with a minimum of 1 damage for hits above 1.
+- Attack Speed divides cooldowns.
+- Buffs and statuses refresh on reapply by default (`onReapply` can say extend or stack).
+- Maps have interior walls; enemies pathfind with a flow field.

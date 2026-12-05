@@ -1,0 +1,128 @@
+{
+  "id": "longbow",
+  "name": "Longbow",
+  "category": "weapon",
+  "forms": {
+    "longbow": {
+      "name": "Longbow",
+      "description": "Fires arrows at the highest-HP enemy in range.",
+      "tags": ["Weapon", "Ranged", "Projectile", "Damage"],
+      "attacks": {
+        "arrow": {
+          "pattern": "projectile",
+          "activation": "cooldown",
+          "cooldown": 1.4,
+          "damage": 3,
+          "count": 1,
+          "speed": 14,
+          "pierce": 0,
+          "lifetimeSeconds": 1.5,
+          "spreadDegrees": 10,
+          "targeting": { "priority": "highestHp" },
+          "targetRange": 14,
+          "requiresTarget": true,
+          "visual": { "shape": "arrow", "color": "fx.physical" }
+        }
+      }
+    },
+    "crossbow": {
+      "extends": "longbow",
+      "name": "Crossbow",
+      "description": "Slower, harder-hitting bolts that ignore armor.",
+      "attacks": { "arrow": { "cooldown": 1.7, "damage": 4.5, "speed": 18, "ignoreArmor": true } }
+    },
+    "javelin": {
+      "extends": "crossbow",
+      "name": "Javelin",
+      "description": "Heavy javelins that pierce 2 enemies.",
+      "attacks": { "arrow": { "cooldown": 1.8, "damage": 6, "speed": 13, "pierce": 2, "visual": { "shape": "javelin" } } }
+    },
+    "autoloader": {
+      "extends": "crossbow",
+      "name": "Autoloader",
+      "description": "Rapid bolts. Repeated hits on the same enemy deal +25% damage each (up to +150%).",
+      "attacks": { "arrow": { "cooldown": 0.6, "damage": 2.5, "sameTargetDamageBonus": { "perHit": 0.25, "max": 1.5 } } }
+    },
+    "shortbow": {
+      "extends": "longbow",
+      "name": "Shortbow",
+      "description": "Faster, lighter arrows aimed at the nearest enemy.",
+      "attacks": { "arrow": { "cooldown": 0.75, "damage": 1.5, "targeting": { "priority": "nearest" } } }
+    },
+    "blowgun": {
+      "extends": "shortbow",
+      "name": "Blowgun",
+      "description": "Darts poison the highest-HP enemy that isn't already poisoned. Poison deals damage over time, slows, and lowers armor.",
+      "tags": ["Weapon", "Ranged", "Projectile", "Damage", "Poison"],
+      "attacks": {
+        "arrow": {
+          "damage": 0.5,
+          "targeting": { "priority": "highestHp", "skipIfStatus": "poison" },
+          "applyStatus": { "status": "poison", "durationSeconds": 4, "damagePerSecond": 1 },
+          "visual": { "shape": "dart", "color": "fx.poison" }
+        }
+      }
+    },
+    "throwingKnives": {
+      "extends": "shortbow",
+      "name": "Throwing Knives",
+      "description": "Throws 3 knives at the 3 closest enemies.",
+      "attacks": { "arrow": { "cooldown": 0.9, "damage": 1.5, "count": 3, "speed": 16, "visual": { "shape": "knife" } } }
+    }
+  },
+  "upgrades": [
+    { "id": "longbow-1", "level": 1, "setForm": "longbow", "description": "Fires arrows at the highest-HP enemy." },
+    { "id": "longbow-2", "level": 2, "requires": "longbow-1", "description": "+1 damage.",
+      "modify": [ { "attack": "arrow", "param": "damage", "op": "add", "value": 1 } ] },
+
+    { "id": "crossbow-3", "level": 3, "requires": "longbow-2", "setForm": "crossbow", "description": "Become a Crossbow: slower, stronger, ignores armor." },
+    { "id": "crossbow-4", "level": 4, "requires": "crossbow-3", "description": "+1 damage.",
+      "modify": [ { "attack": "arrow", "param": "damage", "op": "add", "value": 1 } ] },
+    { "id": "crossbow-5", "level": 5, "requires": "crossbow-4", "description": "+1 damage.",
+      "modify": [ { "attack": "arrow", "param": "damage", "op": "add", "value": 1 } ] },
+    { "id": "javelin-6", "level": 6, "requires": "crossbow-5", "setForm": "javelin", "description": "Become Javelin: heavy throws that pierce 2 enemies." },
+    { "id": "javelin-7", "level": 7, "requires": "javelin-6", "description": "+1.5 damage, +1 pierce.",
+      "modify": [
+        { "attack": "arrow", "param": "damage", "op": "add", "value": 1.5 },
+        { "attack": "arrow", "param": "pierce", "op": "add", "value": 1 }
+      ] },
+    { "id": "javelin-8", "level": 8, "requires": "javelin-7", "description": "+1.5 damage, +1 pierce.",
+      "modify": [
+        { "attack": "arrow", "param": "damage", "op": "add", "value": 1.5 },
+        { "attack": "arrow", "param": "pierce", "op": "add", "value": 1 }
+      ] },
+    { "id": "autoloader-6", "level": 6, "requires": "crossbow-5", "setForm": "autoloader", "description": "Become Autoloader: rapid fire that ramps up on one target." },
+    { "id": "autoloader-7", "level": 7, "requires": "autoloader-6", "description": "+0.5 damage, fires 10% faster.",
+      "modify": [
+        { "attack": "arrow", "param": "damage", "op": "add", "value": 0.5 },
+        { "attack": "arrow", "param": "cooldown", "op": "percent", "value": -0.1 }
+      ] },
+    { "id": "autoloader-8", "level": 8, "requires": "autoloader-7", "description": "+0.5 damage, fires 10% faster.",
+      "modify": [
+        { "attack": "arrow", "param": "damage", "op": "add", "value": 0.5 },
+        { "attack": "arrow", "param": "cooldown", "op": "percent", "value": -0.1 }
+      ] },
+
+    { "id": "shortbow-3", "level": 3, "requires": "longbow-2", "setForm": "shortbow", "description": "Become a Shortbow: faster arrows at the nearest enemy." },
+    { "id": "shortbow-4", "level": 4, "requires": "shortbow-3", "description": "+0.5 damage.",
+      "modify": [ { "attack": "arrow", "param": "damage", "op": "add", "value": 0.5 } ] },
+    { "id": "shortbow-5", "level": 5, "requires": "shortbow-4", "description": "Fires 12% faster.",
+      "modify": [ { "attack": "arrow", "param": "cooldown", "op": "percent", "value": -0.12 } ] },
+    { "id": "blowgun-6", "level": 6, "requires": "shortbow-5", "setForm": "blowgun", "description": "Become Blowgun: poison darts that hunt unpoisoned enemies." },
+    { "id": "blowgun-7", "level": 7, "requires": "blowgun-6", "description": "+0.5 poison damage per second.",
+      "modify": [ { "attack": "arrow", "param": "applyStatus.damagePerSecond", "op": "add", "value": 0.5 } ] },
+    { "id": "blowgun-8", "level": 8, "requires": "blowgun-7", "description": "+0.5 poison damage per second.",
+      "modify": [ { "attack": "arrow", "param": "applyStatus.damagePerSecond", "op": "add", "value": 0.5 } ] },
+    { "id": "knives-6", "level": 6, "requires": "shortbow-5", "setForm": "throwingKnives", "description": "Become Throwing Knives: 3 knives at the 3 closest enemies." },
+    { "id": "knives-7", "level": 7, "requires": "knives-6", "description": "+1 knife, throws 8% faster.",
+      "modify": [
+        { "attack": "arrow", "param": "count", "op": "add", "value": 1 },
+        { "attack": "arrow", "param": "cooldown", "op": "percent", "value": -0.08 }
+      ] },
+    { "id": "knives-8", "level": 8, "requires": "knives-7", "description": "+1 knife, throws 8% faster.",
+      "modify": [
+        { "attack": "arrow", "param": "count", "op": "add", "value": 1 },
+        { "attack": "arrow", "param": "cooldown", "op": "percent", "value": -0.08 }
+      ] }
+  ]
+}

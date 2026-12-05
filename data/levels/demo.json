@@ -1,0 +1,24 @@
+{
+  "id": "demo",
+  "name": "Proving Grounds",
+  "map": "./data/maps/demo.png",
+  "legend": {
+    "#000000": "wall",
+    "#ffffff": "floor",
+    "#00ff00": "playerStart"
+  },
+  "tiles": {
+    "floor":       { "walkable": true },
+    "wall":        { "walkable": false, "height": 1.0 },
+    "playerStart": { "walkable": true, "playerStart": true }
+  },
+  "durationSeconds": 600,
+  "enemyHpGrowthPerMinute": 0.12,
+  "maxEnemies": 350,
+  "spawns": [
+    { "enemy": "drifter",  "fromSecond": 0,   "toSecond": 600, "perSecondStart": 0.7,  "perSecondEnd": 4.0 },
+    { "enemy": "skitter",  "fromSecond": 60,  "toSecond": 600, "perSecondStart": 0.2,  "perSecondEnd": 2.0 },
+    { "enemy": "brick",    "fromSecond": 120, "toSecond": 600, "perSecondStart": 0.1,  "perSecondEnd": 1.2 },
+    { "enemy": "monolith", "fromSecond": 240, "toSecond": 600, "perSecondStart": 0.03, "perSecondEnd": 0.15 }
+  ]
+}

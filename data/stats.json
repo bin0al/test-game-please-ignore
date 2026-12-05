@@ -1,0 +1,42 @@
+{
+  "stats": [
+    { "id": "maxHp", "name": "HP", "format": "number", "description": "Maximum health." },
+    { "id": "regen", "name": "Regen", "format": "perMinute", "description": "Health restored per minute." },
+    { "id": "defense", "name": "Defense", "format": "number", "description": "Subtracted from each hit taken. Hits above 1 damage always deal at least 1." },
+    { "id": "moveSpeed", "name": "Move Speed", "format": "percent", "description": "Bonus to the character's base move speed." },
+    {
+      "id": "attackSpeed", "name": "Attack Speed", "format": "percent",
+      "description": "Cooldowns are divided by (1 + Attack Speed).",
+      "affectsAttacks": [ { "param": "cooldown", "op": "divide" } ]
+    },
+    {
+      "id": "damage", "name": "Damage", "format": "percent",
+      "description": "Bonus damage for attacks tagged [Damage].",
+      "affectsAttacks": [ { "requiresTag": "Damage", "param": "damage", "op": "percent" } ]
+    },
+    {
+      "id": "splash", "name": "Splash", "format": "percent",
+      "description": "Bonus area for attacks tagged [Splash].",
+      "affectsAttacks": [
+        { "requiresTag": "Splash", "param": "explode.radius", "op": "percent" },
+        { "requiresTag": "Splash", "param": "radius", "op": "percent" }
+      ]
+    },
+    {
+      "id": "swing", "name": "Swing", "format": "percent",
+      "description": "Bonus reach for attacks tagged [Swing].",
+      "affectsAttacks": [ { "requiresTag": "Swing", "param": "range", "op": "percent" } ]
+    },
+    {
+      "id": "projectileCount", "name": "Projectile Count", "format": "number",
+      "description": "Extra projectiles for attacks tagged [Projectile].",
+      "affectsAttacks": [ { "requiresTag": "Projectile", "param": "count", "op": "add" } ]
+    },
+    {
+      "id": "projectileSpeed", "name": "Projectile Speed", "format": "percent",
+      "description": "Bonus travel speed for attacks tagged [Projectile].",
+      "affectsAttacks": [ { "requiresTag": "Projectile", "param": "speed", "op": "percent" } ]
+    },
+    { "id": "pickupRange", "name": "Pickup Range", "format": "number", "description": "Distance at which XP is pulled toward you." }
+  ]
+}

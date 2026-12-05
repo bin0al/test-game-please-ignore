@@ -1,0 +1,89 @@
+{
+  "id": "steroids",
+  "name": "Steroids",
+  "category": "passive",
+  "forms": {
+    "steroids": {
+      "name": "Steroids",
+      "description": "Increases damage.",
+      "tags": [
+        "Passive",
+        "Damage"
+      ]
+    }
+  },
+  "upgrades": [
+    {
+      "id": "steroids-1",
+      "level": 1,
+      "setForm": "steroids",
+      "description": "+10% damage.",
+      "stats": [
+        { "stat": "damage", "value": 0.1 }
+      ]
+    },
+    {
+      "id": "steroids-2",
+      "level": 2,
+      "requires": "steroids-1",
+      "description": "+10% damage.",
+      "stats": [
+        { "stat": "damage", "value": 0.1 }
+      ]
+    },
+    {
+      "id": "steroids-3",
+      "level": 3,
+      "requires": "steroids-2",
+      "description": "+10% damage.",
+      "stats": [
+        { "stat": "damage", "value": 0.1 }
+      ]
+    },
+    {
+      "id": "steroids-4",
+      "level": 4,
+      "requires": "steroids-3",
+      "description": "+10% damage.",
+      "stats": [
+        { "stat": "damage", "value": 0.1 }
+      ]
+    },
+    {
+      "id": "steroids-5",
+      "level": 5,
+      "requires": "steroids-4",
+      "description": "+10% damage.",
+      "stats": [
+        { "stat": "damage", "value": 0.1 }
+      ]
+    },
+    {
+      "id": "steroids-6",
+      "level": 6,
+      "requires": "steroids-5",
+      "description": "+10% damage.",
+      "stats": [
+        { "stat": "damage", "value": 0.1 }
+      ]
+    },
+    {
+      "id": "steroids-7",
+      "level": 7,
+      "requires": "steroids-6",
+      "description": "+10% damage.",
+      "stats": [
+        { "stat": "damage", "value": 0.1 }
+      ]
+    },
+    {
+      "id": "steroids-8",
+      "level": 8,
+      "requires": "steroids-7",
+      "description": "+10% damage.",
+      "stats": [
+        { "stat": "damage", "value": 0.1 }
+      ]
+    }
+  ]
+}

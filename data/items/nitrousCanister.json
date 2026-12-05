@@ -1,0 +1,89 @@
+{
+  "id": "nitrousCanister",
+  "name": "Nitrous Canister",
+  "category": "passive",
+  "forms": {
+    "nitrousCanister": {
+      "name": "Nitrous Canister",
+      "description": "Alternates attack speed and move speed each level.",
+      "tags": [
+        "Passive",
+        "Speed"
+      ]
+    }
+  },
+  "upgrades": [
+    {
+      "id": "nitrousCanister-1",
+      "level": 1,
+      "setForm": "nitrousCanister",
+      "description": "+8% attack speed.",
+      "stats": [
+        { "stat": "attackSpeed", "value": 0.08 }
+      ]
+    },
+    {
+      "id": "nitrousCanister-2",
+      "level": 2,
+      "requires": "nitrousCanister-1",
+      "description": "+8% move speed.",
+      "stats": [
+        { "stat": "moveSpeed", "value": 0.08 }
+      ]
+    },
+    {
+      "id": "nitrousCanister-3",
+      "level": 3,
+      "requires": "nitrousCanister-2",
+      "description": "+8% attack speed.",
+      "stats": [
+        { "stat": "attackSpeed", "value": 0.08 }
+      ]
+    },
+    {
+      "id": "nitrousCanister-4",
+      "level": 4,
+      "requires": "nitrousCanister-3",
+      "description": "+8% move speed.",
+      "stats": [
+        { "stat": "moveSpeed", "value": 0.08 }
+      ]
+    },
+    {
+      "id": "nitrousCanister-5",
+      "level": 5,
+      "requires": "nitrousCanister-4",
+      "description": "+8% attack speed.",
+      "stats": [
+        { "stat": "attackSpeed", "value": 0.08 }
+      ]
+    },
+    {
+      "id": "nitrousCanister-6",
+      "level": 6,
+      "requires": "nitrousCanister-5",
+      "description": "+8% move speed.",
+      "stats": [
+        { "stat": "moveSpeed", "value": 0.08 }
+      ]
+    },
+    {
+      "id": "nitrousCanister-7",
+      "level": 7,
+      "requires": "nitrousCanister-6",
+      "description": "+8% attack speed.",
+      "stats": [
+        { "stat": "attackSpeed", "value": 0.08 }
+      ]
+    },
+    {
+      "id": "nitrousCanister-8",
+      "level": 8,
+      "requires": "nitrousCanister-7",
+      "description": "+8% move speed.",
+      "stats": [
+        { "stat": "moveSpeed", "value": 0.08 }
+      ]
+    }
+  ]
+}

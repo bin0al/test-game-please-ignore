@@ -1,0 +1,28 @@
+{
+  "statuses": [
+    {
+      "id": "poison",
+      "name": "Poison",
+      "color": "fx.poison",
+      "durationSeconds": 4,
+      "damagePerSecond": 1,
+      "tickIntervalSeconds": 0.5,
+      "moveSpeedMultiplier": 0.6,
+      "armorReduction": 1,
+      "ignoresArmor": true,
+      "onReapply": "refresh"
+    },
+    {
+      "id": "burn",
+      "name": "Burn",
+      "color": "fx.fire",
+      "durationSeconds": 3,
+      "damagePerSecond": 1,
+      "tickIntervalSeconds": 0.5,
+      "moveSpeedMultiplier": 1,
+      "armorReduction": 0,
+      "ignoresArmor": true,
+      "onReapply": "refresh"
+    }
+  ]
+}
