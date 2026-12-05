@@ -45,7 +45,7 @@ export const TAGS = [
   {
     id: 'demolitionist', name: 'Demolitionist',
     description: 'Liberal use of explosives can solve most, if not all, problems. The rest can be taken care of by a well-written manifesto.',
-    tiers: ['+30% area', '+50% attack range', 'Demolitionist blasts split into 5 smaller blasts (−60% area each)'],
+    tiers: ['+30% area', '+50% attack range', 'Demolitionist blasts split into 5 smaller blasts, scattered over a slightly larger area'],
   },
   {
     id: 'divine', name: 'Divine',

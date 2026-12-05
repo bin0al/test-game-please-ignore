@@ -13,12 +13,16 @@ export class Menu {
   }
 
   /** options: [{ html, onSelect }] */
-  /** aside: optional HTML for a reference panel beside the menu (not selectable). */
+  /**
+   * aside: optional HTML for a reference panel beside the menu (not selectable). An option can
+   * carry its own `aside`, shown while it is selected.
+   */
   show({ title, subtitle = '', body = '', options, onBack = null, className = '', aside = '' }) {
     this.options = options;
     this.onBack = onBack;
     this.index = 0;
     this.open = true;
+    this.aside = aside;
     this.root.className = `menu ${className}`;
     this.root.innerHTML = `
       <div class="menu-panel">
@@ -27,7 +31,9 @@ export class Menu {
         ${body}
         <div class="options">${options.map((o, i) => `<button class="option" data-i="${i}">${o.html}</button>`).join('')}</div>
         <p class="hint">${onBack ? '↑↓ choose · A / Enter select · B / Esc back' : '↑↓ choose · A / Enter select'}</p>
-      </div>${aside ? `<aside class="menu-side">${aside}</aside>` : ''}`;
+      </div><aside class="menu-side"></aside>`;
+    this.side = this.root.querySelector('.menu-side');
+    this.sideHtml = null;
     this.root.style.display = 'flex';
     this.buttons = [...this.root.querySelectorAll('.option')];
     this.buttons.forEach((b, i) => {
@@ -44,6 +50,12 @@ export class Menu {
     this.index = (i + this.buttons.length) % this.buttons.length;
     this.buttons.forEach((b, k) => b.classList.toggle('selected', k === this.index));
     this.buttons[this.index].scrollIntoView({ block: 'nearest' });
+    const side = this.options[this.index].aside ?? this.aside;
+    if (side !== this.sideHtml) {
+      this.sideHtml = side;
+      this.side.innerHTML = side;
+      this.side.style.display = side ? '' : 'none';
+    }
   }
 
   confirm() {

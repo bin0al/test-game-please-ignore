@@ -4,7 +4,7 @@ import { shadow } from './common.js';
 
 export default {
   id: 'railgunner', name: 'Railgunner', tags: ['discharging', 'ballistic'],
-  description: 'Carries a giant rifle with magnetic coils along the side. When asked about how he powers it, he begins muttering about the casimir effect and corruption in academia.',
+  description: 'Carries a giant rifle with magnetic coils along the side. When asked about how he powers it, he begins muttering about the Casimir effect and corruption in academia.',
   ability: 'Fires a piercing shot that arcs energy from every enemy it passes through. Single-round magazine.',
   hp: 11, cooldown: 0.5, castPose: false,
   magazine: { size: 1, reloadSeconds: 3.5 },

@@ -175,7 +175,7 @@ export function describePickup(def) {
       case 'heal': return `Heals your most hurt unit ${e.amount} HP.`;
       case 'healPercent': return `Heals your most hurt unit ${Math.round(e.percent * 100)}% of its max HP.`;
       case 'buff': return `+${Math.round(e.value * 100)}% ${e.stat === 'attackSpeed' ? 'attack speed' : e.stat} for the party, ${e.durationSeconds}s.`;
-      case 'collectAll': return 'Pulls every XP gem and item on the map to you.';
+      case 'collectAll': return 'Pulls every XP gem and item on the map to you, except other Black Holes.';
       default: return '';
     }
   }).join(' ');
@@ -258,7 +258,8 @@ export class Drops {
   }
 
   /** Pull every drop on the map toward the party. */
-  collectAll() { for (const o of this.list) o.flying = true; }
+  /** Pulls every drop except other collect-all drops (Black Holes), so those can be saved for later. */
+  collectAll() { for (const o of this.list) if (!o.def.effects?.some(e => e.type === 'collectAll')) o.flying = true; }
 
   update(dt) {
     const g = this.g, pl = g.party;

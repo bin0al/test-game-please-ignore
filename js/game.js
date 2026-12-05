@@ -110,7 +110,7 @@ export class Game {
   /** Timed buffs on the whole party (from drops). Refresh on reapply. */
   addPartyBuff({ key, stat, value, duration }) {
     const cur = this.partyBuffs.find(b => b.key === key);
-    if (cur) { cur.remaining = duration; cur.value = value; }
+    if (cur) { cur.remaining += duration; cur.value = value; } // repeat pickups add their time
     else this.partyBuffs.push({ key, stat, value, remaining: duration });
   }
   partyBuffTotal(stat) { let v = 0; for (const b of this.partyBuffs) if (b.stat === stat) v += b.value; return v; }
@@ -187,8 +187,12 @@ export class Game {
 
   // ---------- Menus ----------
 
-  tierList(tag, count = 0) {
-    return `<ol class="tiers">${tag.tiers.map((t, i) => `<li class="${count >= TIER_COUNTS[i] ? 'on' : ''}"><b>${TIER_COUNTS[i]}</b> ${esc(t)}</li>`).join('')}</ol>`;
+  /** A tag's tiers; reached ones lit, and one reached only by `next` marked as new. */
+  tierList(tag, count = 0, next = count) {
+    return `<ol class="tiers">${tag.tiers.map((t, i) => {
+      const c = TIER_COUNTS[i], cls = count >= c ? 'on' : next >= c ? 'on new' : '';
+      return `<li class="${cls}"><b>${c}</b> ${esc(t)}</li>`;
+    }).join('')}</ol>`;
   }
 
   showTitle() {
@@ -247,6 +251,7 @@ export class Game {
           if (this.party.mods.freeRerollPerRecruit) this.rerollsUsed -= this.party.mods.freeRerollPerRecruit;
           this.finishLevelUp();
         },
+        aside: this.tagSummary(o.def),
       };
       if (o.type === 'level') return {
         html: `<div class="opt-head"><span class="opt-title">${esc(o.unit.name)}</span><span class="opt-sub">Lv ${o.unit.level} → ${o.unit.level + 1}</span></div>
@@ -271,12 +276,22 @@ export class Game {
     if (rerolled) this.menu.select(options.length - 1); // keep the cursor on Reroll for quick repeats
   }
 
-  /** Side panel on the level-up screen: every tag the party has, with its tiers. */
-  tagSummary() {
-    const tags = TAGS.filter(t => this.party.counts[t.id]).sort((a, b) => this.party.counts[b.id] - this.party.counts[a.id]);
+  /**
+   * Side panel on the level-up screen: every tag the party has, with its tiers. With `adding`
+   * (a unit about to be recruited), tags whose tier it raises go first with the new tier marked.
+   */
+  tagSummary(adding = null) {
+    const counts = this.party.counts;
+    const gains = id => adding?.tags.includes(id) && TIER_COUNTS.includes((counts[id] ?? 0) + 1);
+    const tags = TAGS.filter(t => counts[t.id] || gains(t.id))
+      .sort((a, b) => (gains(b.id) - gains(a.id)) || (counts[b.id] ?? 0) - (counts[a.id] ?? 0));
     if (!tags.length) return '';
-    return `<h3>Your tags</h3>${tags.map(t => `<div class="side-tag"><div class="opt-head"><span class="opt-title">${esc(t.name)}</span><span class="opt-sub">${this.party.counts[t.id]} unit${this.party.counts[t.id] > 1 ? 's' : ''}</span></div>
-      <div class="opt-flavor">${esc(t.description)}</div>${this.tierList(t, this.party.counts[t.id])}</div>`).join('')}`;
+    return `<h3>Your tags</h3>${tags.map(t => {
+      const now = counts[t.id] ?? 0, next = adding?.tags.includes(t.id) ? now + 1 : now, up = gains(t.id);
+      return `<div class="side-tag ${up ? 'up' : ''}"><div class="opt-head"><span class="opt-title">${esc(t.name)}</span>
+        <span class="opt-sub">${next !== now ? `${now} → ${next}` : now} unit${next > 1 ? 's' : ''}</span></div>
+        <div class="opt-flavor">${esc(t.description)}</div>${this.tierList(t, now, next)}</div>`;
+    }).join('')}`;
   }
 
   finishLevelUp() {

@@ -7,7 +7,7 @@ const EFFECTS = ['teleport', 'slowForever', 'weakenForever', 'haste', 'empower',
 
 export default {
   id: 'shaman', name: 'Shaman', tags: ['poison', 'divine'],
-  description: 'Won\'t stop offering unusual mushrooms and teas to teammates. They might give you the answers in your neverending search for meaning. They might get your brain rearranged by a mesoamerican 6D demon. Impossible to say without trying.',
+  description: 'Won\'t stop offering unusual mushrooms and teas to teammates. They might give you the answers in your never-ending search for meaning. They might get your brain rearranged by a Mesoamerican 6D demon. Impossible to say without trying.',
   ability: 'Throws flasks that shatter into a puddle. Enemies in it are poisoned, and something unpredictable happens to them.',
   hp: 11, cooldown: 3.2,
   model(g) {

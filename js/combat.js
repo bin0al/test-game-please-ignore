@@ -6,6 +6,10 @@
 // from g.party.mods (see tags.js).
 import * as THREE from 'three';
 
+// Demolitionist 4-tag split: each of the 5 blasts has this fraction of the radius. At 0.6 the
+// scattered blasts cover about 15% more ground than the original, with some overlap and gaps.
+const SPLIT_RADIUS = 0.6;
+
 const TAU = Math.PI * 2;
 const DOT_TICK = 0.5;
 const MAX_PROJECTILES = 900;
@@ -213,7 +217,7 @@ export class Combat {
     if (!opts.noSplit && m.demolitionistSplit && src?.unit?.hasTag('demolitionist')) {
       for (let i = 0; i < 5; i++) {
         const a = g.rng() * TAU, d = Math.sqrt(g.rng()) * r;
-        this.blast(x + Math.cos(a) * d, y + Math.sin(a) * d, r * 0.4, damage, src, opts);
+        this.blast(x + Math.cos(a) * d, y + Math.sin(a) * d, r * SPLIT_RADIUS, damage, src, opts);
       }
     } else this.blast(x, y, r, damage, src, opts);
   }

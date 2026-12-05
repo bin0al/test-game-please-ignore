@@ -7,7 +7,7 @@ const FIRST_HUE = 40, SPREAD = 45;
 
 export default {
   id: 'neoplatonist', name: 'Neoplatonist', tags: ['occult', 'divine'],
-  description: "Constantly using metaphors based on light. Still can't achieve henosis; Tries not to think about it too much.",
+  description: "Constantly using metaphors based on light. Still can't achieve henosis; tries not to think about it too much.",
   ability: 'Fires a beam of light that splits and refracts through enemies.',
   hp: 9, cooldown: 2.6,
   model(g) {

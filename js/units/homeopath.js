@@ -4,7 +4,7 @@ import { shadow } from './common.js';
 
 export default {
   id: 'homeopath', name: 'Homeopath', tags: ['healing', 'enchanting'], support: true,
-  description: 'Believes in the power of highly-diluted natural medicines. Claims of healing are not tested by the FDA.',
+  description: 'Believes in the power of highly diluted natural medicines. Claims of healing are not tested by the FDA.',
   ability: 'Gives a hurt ally a large heal that happens gradually over 20 seconds.',
   hp: 9, cooldown: 9,
   model(g) {

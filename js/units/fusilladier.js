@@ -4,7 +4,7 @@ import { shadow } from './common.js';
 
 export default {
   id: 'fusilladier', name: 'Fusilladier', tags: ['demolitionist', 'ballistic'],
-  description: "Has a giant pack of missiles in reserve. *Does* know the meaning of overkill; It's his favorite word.",
+  description: "Has a giant pack of missiles in reserve. *Does* know the meaning of overkill; it's his favorite word.",
   ability: 'Unleashes a salvo of missiles at random enemies. Each one explodes on impact. 16-round magazine.',
   hp: 13, defense: 0.5, cooldown: 0.12, castPose: false,
   magazine: { size: 16, reloadSeconds: 4.5 },

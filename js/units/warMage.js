@@ -4,7 +4,7 @@ import { shadow, color } from './common.js';
 
 export default {
   id: 'warMage', name: 'War Mage', tags: ['arcane', 'demolitionist'],
-  description: 'Seems bored until he\'s surrounded. Watches nuclear detonation test footage several times a week; Both his friends and his enemies are concerned.',
+  description: 'Seems bored until he\'s surrounded. Watches nuclear detonation test footage several times a week; both his friends and his enemies are concerned.',
   ability: 'Targets dense groups of enemies with huge magical explosions.',
   hp: 12, defense: 0.5, cooldown: 5,
   model(g) {

@@ -77,7 +77,7 @@ When an enemy dies it rolls its `dropChance`. On success, one entry of `table` i
 
 `model` is one of the low-poly models built in `js/pickups.js` (`burger`, `blackHole`, `can`,
 `badge`). Effects: `heal` (`amount`), `healPercent` (`percent`), `buff` (`stat`, `value`,
-`durationSeconds`, `onReapply`), `collectAll` (pulls every gem and drop on the map to the party).
+`durationSeconds`; picking up the same buff again adds its time), `collectAll` (pulls every gem and drop on the map to the party, except other `collectAll` drops).
 Drops are pulled in by the same pickup range as XP.
 
 ## XP gems (`game.json` → `gems`)

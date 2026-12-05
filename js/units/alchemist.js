@@ -4,7 +4,7 @@ import { shadow } from './common.js';
 
 export default {
   id: 'alchemist', name: 'Alchemist', tags: ['occult', 'healing'], support: true,
-  description: "Studies chemistry and the natural world to find hidden remedies. Don't bring him along if you need to pass a drug test in the near future; His limited reliability is why he's an alchemist, and not a chemist!",
+  description: "Studies chemistry and the natural world to find hidden remedies. Don't bring him along if you need to pass a drug test in the near future; his limited reliability is why he's an alchemist, and not a chemist!",
   ability: 'Regularly throws a remedy at a hurt ally. Usually it heals. Sometimes it does something else.',
   hp: 8, cooldown: 4,
   model(g) {
