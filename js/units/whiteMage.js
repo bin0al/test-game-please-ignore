@@ -31,7 +31,7 @@ export default {
     if (!target) return false;
     u.face(target.x, target.y);
     target.cleanse();
-    k.heal(target, u.power(2.5));
+    k.heal(target, u.power(2.5), { source: u });
     k.g.fx.skyBeam(target.x, target.y, 0.3, k.colors.heal, 0.3);
     return true;
   },

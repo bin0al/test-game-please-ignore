@@ -33,7 +33,7 @@ export default {
     u.state.last = k.g.time;
     ally.hp = 1;
     ally.invuln = 1.5;
-    k.heal(ally, u.power(2));
+    k.heal(ally, u.power(2), { source: u });
     k.g.fx.skyBeam(ally.x, ally.y, 0.5, color(k, 'fx.holy'), 0.6);
     k.g.hud.toast(`${u.name} saved ${ally.name}`);
     return true;

@@ -11,11 +11,13 @@ The camera should render the game orthographically. This adds to the feeling of 
 The player recruits units into a party, inspired by the traincar-and-tag system of Loopstructor. The party moves together; the player steers it.
 - **Party cap: 7 units.** Each unit has its own HP and its own unique attack. The run ends when every unit has fallen.
 - **Units die for the rest of the run** (Guardian Angel aside), but can be offered and recruited again.
-- **Starting a run:** the player picks one tag from the full tag list (with descriptions). They start with a random unit that has that tag. No-win starts are acceptable: they cost little time and still teach what a tag can and can't do.
+- **Starting a run:** the player picks one tag from the full tag list (with descriptions). They start with a random unit that has that tag. No-win starts are acceptable: they cost little time and still teach what a tag can and can't do. If no unit in the party can deal damage, support units fall back on **Struggle** (a Pokémon nod): a weak, fixed-damage melee hit that announces itself on screen each time and never gains damage from levels, buffs or synergies.
 - **Level-ups** offer new units and level-ups for units already in the party (picking a unit you already have levels it up, up to level 5). Once the party is full, only level-ups for existing units are offered. Ground items (the random drops) fill any choices that units can't. The level-up screen shows every tag the party has, with its count and tiers, beside the choices.
+- **Rerolls:** 3 per run. Occult's first tier makes the first reroll of each level-up free (unused free rerolls aren't banked).
 - **Formation:** the party turns to face its move direction, led by the first unit (the starting unit, or the next in line if it falls).
 - **Unit HP is set per unit**, in ways that make intuitive sense, with as much variety between units as balance allows.
 - **Attack speed** is global and also governs the delay between individual shots of Ballistic units. Ballistic units additionally have a magazine and a reload delay when it empties, set per unit (Railgunner reloads slowly, Magic Gunslinger quickly).
+- **Run stats:** each unit's damage, damage enabled through its enchantments, healing and kills show on the pause and end screens.
 - **Relics** (a more dynamic replacement for passives) will come later.
 
 Unit and tag source material lives in `docs/units/unit_details.csv` and `docs/units/tag_details.csv`. In those sheets, "Description" is flavor text shown in-game, "Ability (in-game)" is the player-facing summary, "Ability (technical)" is implementation notes only, and "Visual Style" describes the look (blank = designer's choice).

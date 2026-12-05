@@ -28,6 +28,9 @@ const SHAPES = {
   shell:   () => new THREE.CapsuleGeometry(0.1, 0.22, 2, 6).rotateZ(Math.PI / 2),
 };
 
+/** Adds to a unit's run stats (damage, enabled, healing). */
+const credit = (unit, kind, amount) => { if (unit?.stats && amount > 0) unit.stats[kind] += amount; };
+
 export class Combat {
   constructor(g) {
     this.g = g;
@@ -113,21 +116,37 @@ export class Combat {
    * Deals damage to an enemy. opts: { ignoreArmor, isDot, isChain, noEnchants }.
    * Unit attacks pass amounts already scaled by the unit (unit.dmg()).
    */
+  /**
+   * Damages an enemy. src = { unit } (or { unit, via } for damage an enchantment caused, credited
+   * to the enchanter). opts: { ignoreArmor, isDot, isChain, noEnchants, fixed (exact damage: no
+   * bonuses, vulnerability or enchantments) }.
+   */
   hit(e, amount, src, opts = {}) {
     if (!e || e.dead || amount <= 0) return 0;
-    const m = this.mods, u = src?.unit;
-    let dmg = amount;
-    if (u && !opts.isDot) {
-      const kab = u.enchant('kabbalist');
-      if (kab) dmg += (kab.value.min + this.g.rng() * (kab.value.max - kab.value.min)) * u.damageMult();
+    const m = this.mods, u = src?.unit, hpBefore = e.hp;
+    if (opts.fixed) {
+      e.hp -= amount; e.flash = 0.1;
+      credit(u, 'damage', Math.min(amount, hpBefore));
+      if (e.hp <= 0 && !e.dead) this.g.enemies.kill(e, src);
+      return amount;
     }
-    let mult = 1 + e.powerTaken;
-    if (e.chill) mult += e.chill.stacks * m.chillVulnerability;
+    let dmg = amount, kabExtra = 0, kab = null;
+    if (u && !opts.isDot) {
+      kab = u.enchant('kabbalist');
+      if (kab) { kabExtra = (kab.value.min + this.g.rng() * (kab.value.max - kab.value.min)) * u.damageMult(); dmg += kabExtra; }
+    }
+    const chillMult = e.chill ? e.chill.stacks * m.chillVulnerability : 0;
+    let mult = 1 + e.powerTaken + chillMult;
     if (!opts.isDot && this.hasDot(e)) mult += m.dotVulnerability;
     dmg *= mult;
     if (!opts.ignoreArmor && !opts.isDot && dmg > 1) dmg = Math.max(1, dmg - Math.max(0, e.armor));
     e.hp -= dmg;
     e.flash = 0.1;
+    // Stats: split the damage dealt (not overkill) between the attacker and any enabling enchanters.
+    let own = Math.min(dmg, hpBefore);
+    if (kabExtra) { const part = own * kabExtra / (amount + kabExtra); credit(kab.source, 'enabled', part); own -= part; }
+    if (chillMult > 0 && e.chill.via && e.chill.via !== u) { const part = own * chillMult / mult; credit(e.chill.via, 'enabled', part); own -= part; }
+    if (src?.via) credit(src.via, 'enabled', own); else credit(u, 'damage', own);
     if (u && !opts.isDot && !opts.noEnchants) this.applyEnchants(e, dmg, src, opts);
     if (e.hp <= 0 && !e.dead) this.g.enemies.kill(e, src);
     return dmg;
@@ -136,11 +155,13 @@ export class Combat {
   applyEnchants(e, dmg, src, opts) {
     for (const b of src.unit.buffs) {
       if (b.stat !== 'enchant' || e.dead) continue;
+      // Damage the enchantment causes is credited to the enchanter.
+      const via = b.viaSrc ??= { unit: src.unit, via: b.source };
       switch (b.enchant) {
-        case 'fire': this.applyDot(e, 'burn', b.value, 2.5, src); break;
-        case 'frost': this.chill(e, 2.5); break;
-        case 'poison': this.applyDot(e, 'poison', b.value, 4, src); break;
-        case 'bolt': if (!opts.isChain) this.chain(e, Math.max(0.5, dmg * b.value), 2, 3, src); break;
+        case 'fire': this.applyDot(e, 'burn', b.value, 2.5, via); break;
+        case 'frost': this.chill(e, 2.5, b.source); break;
+        case 'poison': this.applyDot(e, 'poison', b.value, 4, via); break;
+        case 'bolt': if (!opts.isChain) this.chain(e, Math.max(0.5, dmg * b.value), 2, 3, via); break;
       }
     }
   }
@@ -158,11 +179,12 @@ export class Combat {
     cur.src = src;
   }
 
-  chill(e, duration = 2.5) {
+  /** via: an enchanter whose frost caused this, credited with the extra damage chill adds. */
+  chill(e, duration = 2.5, via = null) {
     if (e.dead) return;
     const max = this.mods.chillMaxStacks;
-    if (!e.chill) e.chill = { stacks: 1, remaining: duration };
-    else { e.chill.stacks = Math.min(max, e.chill.stacks + 1); e.chill.remaining = Math.max(e.chill.remaining, duration); }
+    if (!e.chill) e.chill = { stacks: 1, remaining: duration, via };
+    else { e.chill.stacks = Math.min(max, e.chill.stacks + 1); e.chill.remaining = Math.max(e.chill.remaining, duration); e.chill.via = via; }
   }
 
   paralyze(e, seconds) { e.paralyzed = Math.max(e.paralyzed, e.def.boss ? Math.min(0.5, seconds) : seconds); }
@@ -357,7 +379,8 @@ export class Combat {
   // ---------- Units: healing and buffs ----------
 
   /** Heals a unit, applying Healing synergies (bonus and overheal cap). */
-  heal(target, amount, { silent = false } = {}) {
+  /** source: the healing unit, credited with the HP actually restored. */
+  heal(target, amount, { silent = false, source = null } = {}) {
     if (!target?.alive || amount <= 0) return 0;
     const m = this.mods;
     const cap = target.maxHp * m.overhealCap;
@@ -365,6 +388,7 @@ export class Combat {
     const before = target.hp;
     target.hp = Math.min(cap, target.hp + amount * (1 + m.healing));
     if (!silent) this.g.fx.ring(target.x, target.y, 0.9, this.colors.heal, 0.4);
+    credit(source, 'healing', target.hp - before);
     return target.hp - before;
   }
 

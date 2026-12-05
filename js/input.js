@@ -12,6 +12,9 @@ const KEY_NAV = {
   Enter: 'confirm', Space: 'confirm', Escape: 'back', Backspace: 'back',
 };
 const PAD = { A: 0, B: 1, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+// Raw presses for button codes (the Konami code): arrows/d-pad, B, A, and Start (Enter/Esc on keyboard).
+const KEY_TOKEN = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyB: 'b', KeyA: 'a', Enter: 'start', Escape: 'start' };
+const PAD_TOKEN = { [PAD.UP]: 'up', [PAD.DOWN]: 'down', [PAD.LEFT]: 'left', [PAD.RIGHT]: 'right', [PAD.B]: 'b', [PAD.A]: 'a', [PAD.START]: 'start' };
 const DEADZONE = 0.2;
 const REPEAT_DELAY = 0.35, REPEAT_RATE = 0.12;
 
@@ -72,7 +75,9 @@ export class Input {
   /** Call once per frame. */
   update(dt) {
     const nav = { up: false, down: false, left: false, right: false, confirm: false, back: false, pause: false };
+    const tokens = [];
     for (const code of this.pressedKeys) {
+      if (KEY_TOKEN[code]) tokens.push(KEY_TOKEN[code]);
       const a = KEY_NAV[code];
       if (a) nav[a] = true;
       if (code === 'Escape' || code === 'KeyP') nav.pause = true;
@@ -99,6 +104,7 @@ export class Input {
       if (edge(PAD.DOWN)) nav.down = true;
       if (edge(PAD.LEFT)) nav.left = true;
       if (edge(PAD.RIGHT)) nav.right = true;
+      for (const [i, t] of Object.entries(PAD_TOKEN)) if (edge(Number(i))) tokens.push(t);
       this.padPrev = pad.buttons.map(b => b.pressed);
 
       let sx = pad.axes[0] ?? 0, sy = pad.axes[1] ?? 0;
@@ -129,6 +135,7 @@ export class Input {
     if (len > 1) { mx /= len; my /= len; }
     this.move.x = mx; this.move.y = my;
     this.nav = nav;
+    this.tokens = tokens;
   }
 
   justPressed(code) { return !!this.frameKeys?.includes(code); }

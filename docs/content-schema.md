@@ -9,7 +9,7 @@ warnings (a note in the corner says how many).
 | `js/units/<id>.js` | One unit each: stats, model, attack |
 | `js/units/index.js` | The list of recruitable units |
 | `js/tags.js` | Tag names, descriptions, tier texts, and what each tier does (`computeMods`) |
-| `data/game.json` | Level-up choices, rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), pickup range, XP curve, XP gems, touch steering, camera, debug keys |
+| `data/game.json` | Level-up choices, rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), pickup range, XP curve, XP gems, touch steering, camera |
 | `data/palette.json` | Named colors in okhsl `[hue°, saturation, lightness]` |
 | `data/enemies.json` | Enemy types, including `dropChance` (0–1) and `boss` (shrugs off paralysis and instant kills) |
 | `data/drops.json` | Item drops: the drop table and what each pickup does |
@@ -38,7 +38,7 @@ Each file default-exports one plain object. Copy a similar unit to start a new o
 | `description` | Flavor text (shown on recruit cards) |
 | `ability` | Player-facing summary of what it does |
 | `hp`, `defense`, `scale`, `hover` | Base max HP, flat defense, model size, float height |
-| `support` | True for units that don't attack; enchanters skip them |
+| `support` | True for units that don't deal damage themselves; enchanters skip them, and if every unit in the party is support they fall back on Struggle (a fixed 1-damage melee hit) |
 | `cooldown` | Seconds between attacks (divided by attack speed) |
 | `magazine` | `{ size, reloadSeconds }` for Ballistic units: `cooldown` is the delay between shots, then a reload once empty (reload ignores attack speed; Ballistic's 4-tag synergy shortens it) |
 | `castPose` | `false` to skip raising the arm on each attack |
@@ -94,7 +94,10 @@ movement rather than where the touch began. Moving back more than the radius rev
 Smaller values reverse faster; larger values give more room for slow, partial-speed movement.
 `deadzonePx` is the distance from the center that counts as standing still.
 
-## Debug keys (`game.json` → `debug`)
+## Debug menu
 
-- **L**: instant level-up
-- **G**: toggle god mode
+Hidden: on the pause screen, enter up up down down left right left right B A Start (d-pad and
+B/A/Start on a controller; arrow keys, B, A and Enter or Esc on a keyboard). A Debug entry then
+appears in the pause menu (remembered in the save until hidden again). It has god mode, infinite
+rerolls, instant level-up, item spawning, recruiting any unit, defeating a unit, clearing enemies
+and skipping time. Mobile has no way in yet.

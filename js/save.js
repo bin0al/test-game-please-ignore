@@ -2,7 +2,7 @@
 const KEY = 'test-game-please-ignore.save';
 const VERSION = 2;
 
-const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, levels: {}, startTags: {} });
+const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, levels: {}, startTags: {}, settings: {} });
 
 export function loadSave() {
   try {

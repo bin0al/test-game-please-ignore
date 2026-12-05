@@ -24,7 +24,7 @@ export default {
     const target = k.g.party.mostHurt(a => a.hp < a.maxHp * 0.8);
     if (!target) return false;
     u.face(target.x, target.y);
-    k.heal(target, u.power(6));
+    k.heal(target, u.power(6), { source: u });
     // The "unaffected by DoT synergies" burn: written straight onto the unit.
     target.dots.push({ dps: 0.4, remaining: 2, tick: 0.5 });
     k.g.fx.ring(target.x, target.y, 0.9, k.colors.burn, 0.5);

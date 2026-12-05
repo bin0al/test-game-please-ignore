@@ -2,7 +2,7 @@
   "startingLevel": "demo",
   "levelUpChoices": 3,
   "levelUpRerolls": {
-    "unlimited": true,
+    "unlimited": false,
     "perRun": 3
   },
   "pickupRange": 2.6,
@@ -26,9 +26,5 @@
   "touch": {
     "steerRadiusPx": 30,
     "deadzonePx": 4
-  },
-  "debug": {
-    "instantLevelUpKey": "KeyL",
-    "godModeKey": "KeyG"
   }
 }

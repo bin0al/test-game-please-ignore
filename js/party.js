@@ -14,6 +14,9 @@ const UNIT_INVULN = 0.5;
 const SPACING = 1.05, H = SPACING * Math.sqrt(3) / 2;
 const SLOTS = [[0, 0], [-SPACING, 0], [-SPACING / 2, H], [-SPACING / 2, -H], [-SPACING * 1.5, H], [-SPACING * 1.5, -H], [-SPACING * 2, 0]];
 const FORMATION_TURN = 6; // radians per second the formation swings toward the move direction
+// Struggle: when no unit in the party can deal damage, support units fall back on a weak melee
+// swipe. Fixed damage and cooldown: no levels, buffs, synergies or enchantments apply.
+const STRUGGLE = { damage: 1, cooldown: 1.2, range: 1.4 };
 
 export class Unit {
   constructor(g, def, x, y) {
@@ -32,6 +35,8 @@ export class Unit {
     this.reloadLeft = 0;
     this.state = {};    // free space for each unit's own logic
     this.src = { unit: this };
+    this.stats = g.party.statsFor(def);
+    this.struggleTimer = 0.5;
     this.hp = this.maxHp;
     this.model = def.model(g);
     this.model.group.scale.setScalar(def.scale ?? 1);
@@ -98,7 +103,7 @@ export class Unit {
       if (d.tick <= 0) { d.tick += 0.5; this.takeDamage(d.dps * 0.5, { ignoreInvuln: true, fromEnemy: false }); }
     }
     this.dots = this.dots.filter(d => d.remaining > 0);
-    for (const h of this.hots) { h.remaining -= dt; k.heal(this, h.perSecond * dt, { silent: true }); }
+    for (const h of this.hots) { h.remaining -= dt; k.heal(this, h.perSecond * dt, { silent: true, source: h.source }); }
     this.hots = this.hots.filter(h => h.remaining > 0);
     if (this.mods.regenPerMinute) k.heal(this, this.mods.regenPerMinute / 60 * dt, { silent: true });
     if (!this.alive) return;
@@ -122,6 +127,7 @@ export class Unit {
         }
       }
     }
+    if (this.def.support && !g.party.hasAttacker) this.struggle(dt, k);
     this.render(dt, moving);
   }
 
@@ -137,6 +143,19 @@ export class Unit {
     this.def.animate?.(this, dt);
   }
 
+  struggle(dt, k) {
+    this.struggleTimer -= dt;
+    if (this.struggleTimer > 0) return;
+    const e = k.nearest(this.x, this.y, STRUGGLE.range);
+    if (!e) { this.struggleTimer = 0.1; return; }
+    this.struggleTimer = STRUGGLE.cooldown;
+    this.face(e.x, e.y);
+    this.model.castTime = 0.25;
+    this.g.fx.ring(e.x, e.y, 0.5, k.colors.buff, 0.2);
+    k.hit(e, STRUGGLE.damage, this.src, { fixed: true });
+    this.g.hud.toast(`${this.name} used: Struggle!`);
+  }
+
   /** Faces an enemy or point; used by attacks. */
   face(x, y) { this.facing = Math.atan2(y - this.y, x - this.x); this.aimTime = 0.6; }
 
@@ -150,6 +169,9 @@ export class Party {
   constructor(g) {
     this.g = g;
     this.units = [];
+    this.fallen = [];         // fallen units shown in the HUD until a recruit takes their place
+    this.stats = new Map();   // def id -> run stats, kept across deaths and re-recruits
+    this.hasAttacker = false;
     this.leader = { x: g.map.start.x, y: g.map.start.y, radius: 0.35 };
     this.facing = Math.PI / 2;
     this.heading = this.facing; // formation direction; eases toward `facing`
@@ -183,7 +205,13 @@ export class Party {
   get full() { return this.units.length >= MAX_PARTY; }
   has(defId) { return this.units.some(u => u.def.id === defId); }
 
+  statsFor(def) {
+    if (!this.stats.has(def.id)) this.stats.set(def.id, { def, damage: 0, enabled: 0, healing: 0, kills: 0 });
+    return this.stats.get(def.id);
+  }
+
   recruit(def) {
+    this.fallen.shift();
     const [sx, sy] = this.slotOffset(this.units.length);
     const u = new Unit(this.g, def, this.leader.x + sx, this.leader.y + sy);
     this.units.push(u);
@@ -203,6 +231,7 @@ export class Party {
     const counts = {};
     for (const u of this.units) for (const t of u.def.tags) counts[t] = (counts[t] ?? 0) + 1;
     this.counts = counts;
+    this.hasAttacker = this.units.some(u => !u.def.support);
     const before = this.mods;
     this.mods = computeMods(counts);
     // Buffs made permanent by Enchanting go back to timed ones if that synergy is lost.
@@ -216,6 +245,7 @@ export class Party {
     if (!unit.alive) return;
     for (const u of this.units) if (u.def.onAllyDown?.(u, unit, this.g.combat) && unit.hp > 0) return;
     unit.alive = false;
+    this.fallen.push({ name: unit.name, level: unit.level });
     this.g.fx.ring(unit.x, unit.y, 1.4, this.hurtColor, 0.6);
     this.removeUnit(unit);
     for (const u of this.units) u.def.onAllyDied?.(u, unit, this.g.combat);
@@ -282,7 +312,7 @@ export class Party {
   }
 
   render() {
-    const q = this._barQ ??= new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.g.pitch);
+    const q = this.g.camera.quaternion, rx = Math.cos(this.g.yaw), ry = -Math.sin(this.g.yaw); // face the camera; offsets run along screen-right
     let n = 0, o = 0;
     for (const u of this.units) {
       const max = u.maxHp;
@@ -290,12 +320,14 @@ export class Party {
       const w = 0.8, f = Math.max(0, Math.min(1, u.hp / max)), y = 1.65 * (u.def.scale ?? 1) + (u.def.hover ?? 0);
       this._p.set(u.x, y, u.y); this._s.set(w + 0.08, 0.16, 1);
       this.barBack.setMatrixAt(n, this._m.compose(this._p, q, this._s));
-      this._p.set(u.x - w / 2 + w * f / 2, y, u.y); this._s.set(Math.max(0.001, w * f), 0.09, 1);
+      const off = -w / 2 + w * f / 2;
+      this._p.set(u.x + off * rx, y, u.y + off * ry); this._s.set(Math.max(0.001, w * f), 0.09, 1);
       this.barFill.setMatrixAt(n, this._m.compose(this._p, q, this._s));
       n++;
       if (u.hp > max) {
         const of = Math.min(1, (u.hp - max) / max);
-        this._p.set(u.x - w / 2 + w * of / 2, y + 0.1, u.y); this._s.set(w * of, 0.05, 1);
+        const oo = -w / 2 + w * of / 2;
+        this._p.set(u.x + oo * rx, y + 0.1, u.y + oo * ry); this._s.set(w * of, 0.05, 1);
         this.barOver.setMatrixAt(o++, this._m.compose(this._p, q, this._s));
       }
     }

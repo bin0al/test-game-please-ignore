@@ -10,7 +10,7 @@ export const TAGS = [
   {
     id: 'occult', name: 'Occult',
     description: "Initiated into the secret rules governing reality. Some think they're all-knowing. Some simply believe they're mad. The Occultist knows they can only be both.",
-    tiers: ['+1 free reroll for each new unit recruited', 'Drops glow, and arrows point to drops off-screen', '+2 choices when picking units'],
+    tiers: ['The first reroll each level-up is free', 'Drops glow, and arrows point to drops off-screen', '+2 choices when picking units'],
   },
   {
     id: 'healing', name: 'Healing',
@@ -50,7 +50,7 @@ export const TAGS = [
   {
     id: 'divine', name: 'Divine',
     description: "Strength through purity. Just don't let them talk about politics.",
-    tiers: ['Units regenerate 6 HP per minute', 'Every 30s, units are cleansed of debuffs and DoTs', 'A unit that gets hit instantly resets its attack cooldown'],
+    tiers: ['Units regenerate 9 HP per minute', 'Every 30s, units are cleansed of debuffs and DoTs', 'A unit that gets hit instantly resets its attack cooldown'],
   },
   {
     id: 'ballistic', name: 'Ballistic',
@@ -78,7 +78,7 @@ export const tierFor = count => TIER_COUNTS.filter(c => count >= c).length;
 export function computeMods(counts) {
   const t = id => tierFor(counts[id] ?? 0);
   const m = {
-    freeRerollPerRecruit: t('occult') >= 1 ? 1 : 0,
+    freeRerollPerLevelUp: t('occult') >= 1 ? 1 : 0,
     highlightDrops: t('occult') >= 2,
     extraChoices: t('occult') >= 3 ? 2 : 0,
 
@@ -109,7 +109,7 @@ export function computeMods(counts) {
     range: (t('demolitionist') >= 2 ? 0.5 : 0) + (t('ballistic') >= 2 ? 0.5 : 0),
     demolitionistSplit: t('demolitionist') >= 3,
 
-    regenPerMinute: t('divine') >= 1 ? 6 : 0,
+    regenPerMinute: t('divine') >= 1 ? 9 : 0,
     cleanseEverySeconds: t('divine') >= 2 ? 30 : 0,
     hitResetsCooldown: t('divine') >= 3,
 

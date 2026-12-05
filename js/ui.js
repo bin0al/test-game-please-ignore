@@ -10,27 +10,32 @@ export class Menu {
     this.options = [];
     this.index = 0;
     this.open = false;
+    this.lockUntil = 0;
   }
 
-  /** options: [{ html, onSelect }] */
   /**
+   * options: [{ html or render(), onSelect, onAdjust(dir), aside }]. `render` is for options whose
+   * text changes (settings, toggles): it is re-run after each select or adjust. `onAdjust` makes an
+   * option a value picker: left/right (or its arrows, or a click) change it.
    * aside: optional HTML for a reference panel beside the menu (not selectable). An option can
    * carry its own `aside`, shown while it is selected.
+   * delay: seconds to ignore input after opening (so a button held in play doesn't pick anything).
    */
-  show({ title, subtitle = '', body = '', options, onBack = null, className = '', aside = '' }) {
+  show({ title, subtitle = '', body = '', options, onBack = null, className = '', aside = '', delay = 0, keepIndex = false }) {
+    const index = keepIndex ? this.index : 0;
     this.options = options;
     this.onBack = onBack;
-    this.index = 0;
     this.open = true;
     this.aside = aside;
+    this.lockUntil = performance.now() + delay * 1000;
     this.root.className = `menu ${className}`;
     this.root.innerHTML = `
-      <div class="menu-panel">
+      <div class="menu-panel ${delay ? 'locked' : ''}">
         <h1>${esc(title)}</h1>
         ${subtitle ? `<p class="subtitle">${subtitle}</p>` : ''}
         ${body}
-        <div class="options">${options.map((o, i) => `<button class="option" data-i="${i}">${o.html}</button>`).join('')}</div>
-        <p class="hint">${onBack ? '↑↓ choose · A / Enter select · B / Esc back' : '↑↓ choose · A / Enter select'}</p>
+        <div class="options">${options.map((o, i) => `<button class="option ${o.onAdjust ? 'adjustable' : ''}" data-i="${i}">${o.render ? o.render() : o.html}</button>`).join('')}</div>
+        <p class="hint">↑↓ choose${options.some(o => o.onAdjust) ? ' · ←→ change' : ''} · A / Enter select${onBack ? ' · B / Esc back' : ''}</p>
       </div><aside class="menu-side"></aside>`;
     this.side = this.root.querySelector('.menu-side');
     this.sideHtml = null;
@@ -38,10 +43,20 @@ export class Menu {
     this.buttons = [...this.root.querySelectorAll('.option')];
     this.buttons.forEach((b, i) => {
       b.addEventListener('mouseenter', () => this.select(i));
-      b.addEventListener('click', () => { this.select(i); this.confirm(); });
+      b.addEventListener('click', ev => {
+        if (this.locked) return;
+        this.select(i);
+        const adj = ev.target.closest('[data-adj]');
+        if (adj && this.options[i].onAdjust) this.adjust(Number(adj.dataset.adj));
+        else if (!this.options[i].onSelect && this.options[i].onAdjust) this.adjust(1);
+        else this.confirm();
+      });
     });
-    this.select(0);
+    if (delay) setTimeout(() => this.root.querySelector('.menu-panel')?.classList.remove('locked'), delay * 1000);
+    this.select(Math.min(index, options.length - 1));
   }
+
+  get locked() { return performance.now() < this.lockUntil; }
 
   hide() { this.open = false; this.root.style.display = 'none'; this.root.innerHTML = ''; }
 
@@ -58,18 +73,54 @@ export class Menu {
     }
   }
 
+  /** Re-renders options that have `render` (after a value changed). */
+  refresh() {
+    this.options.forEach((o, i) => { if (o.render && this.buttons[i]) this.buttons[i].innerHTML = o.render(); });
+  }
+
   confirm() {
-    const o = this.options[this.index];
-    if (o) o.onSelect();
+    const opts = this.options, o = opts[this.index];
+    if (!o) return;
+    if (o.onSelect) o.onSelect(); else if (o.onAdjust) o.onAdjust(1);
+    if (this.options === opts) this.refresh();
+  }
+
+  adjust(dir) {
+    const opts = this.options, o = opts[this.index];
+    if (!o?.onAdjust) return;
+    o.onAdjust(dir);
+    if (this.options === opts) this.refresh();
   }
 
   handle(nav) {
-    if (!this.open) return;
+    if (!this.open || this.locked) return;
     if (nav.up) this.select(this.index - 1);
     else if (nav.down) this.select(this.index + 1);
+    else if (nav.left) this.adjust(-1);
+    else if (nav.right) this.adjust(1);
     else if (nav.confirm) this.confirm();
     else if (nav.back && this.onBack) this.onBack();
   }
+}
+
+/** A value-picker row: label on the left, ◀ value ▶ on the right. */
+export const pickerHtml = (label, value, note = '') =>
+  `<div class="opt-head"><span class="opt-title">${esc(label)}</span><span class="picker"><i data-adj="-1">◀</i><b>${esc(value)}</b><i data-adj="1">▶</i></span></div>${note ? `<div class="opt-desc">${esc(note)}</div>` : ''}`;
+
+const ENCHANT_LABEL = { fire: 'Fire', frost: 'Frost', poison: 'Poison', bolt: 'Bolt', kabbalist: 'Kabbalah' };
+const BUFF_LABEL = { damage: '+Dmg', attackSpeed: '+Spd', vulnerability: 'Vulnerable' };
+const secs = r => (r === Infinity ? '∞' : `${Math.ceil(r)}s`);
+
+/** Active effects on a unit, for the roster: [cssClass, label, time]. */
+function unitChips(u) {
+  const out = [];
+  for (const b of u.buffs) {
+    if (b.stat === 'enchant') out.push([`ench-${b.enchant}`, ENCHANT_LABEL[b.enchant] ?? b.enchant, secs(b.remaining)]);
+    else out.push([b.debuff ? 'debuff' : 'buff', BUFF_LABEL[b.stat] ?? b.stat, secs(b.remaining)]);
+  }
+  if (u.hots.length) out.push(['heal', 'Regen', secs(Math.max(...u.hots.map(h => h.remaining)))]);
+  if (u.dots.length) out.push(['debuff', 'Burning', '']);
+  return out;
 }
 
 export class Hud {
@@ -109,14 +160,20 @@ export class Hud {
     this.set('lvl', g.level, v => this.el.level.textContent = `Lv ${v}`);
     this.set('time', formatTime(g.time) + (g.endless ? ' · endless' : ''), v => this.el.timer.textContent = v);
     this.set('kills', g.kills, v => this.el.kills.textContent = `${v} kills`);
-    // Party roster with HP bars (overheal shows past the end of the bar).
-    const roster = party.units.map(u => `${u.def.id}:${u.level}:${(u.hp / u.maxHp).toFixed(2)}:${u.reloadLeft > 0 ? 1 : 0}`).join('|');
+    // Party roster: fallen units (grayed, until a recruit replaces them), then the living with HP
+    // bars (overheal shows past the end of the bar) and their active buffs.
+    const chips = party.units.map(unitChips);
+    const roster = party.fallen.map(f => f.name).join(',') + '#' + party.units.map((u, i) =>
+      `${u.def.id}:${u.level}:${(u.hp / u.maxHp).toFixed(2)}:${u.reloadLeft > 0 ? 1 : 0}:${chips[i].map(c => c.join()).join()}`).join('|');
     this.set('party', roster, () => {
-      this.el['hud-party'].innerHTML = party.units.map(u => {
+      const fallen = party.fallen.map(f => `<div class="hud-unit fallen"><div class="hud-unit-name"><b>${esc(f.name)}</b> <span>Lv ${f.level} · fallen</span></div><div class="unit-hp"></div></div>`);
+      const living = party.units.map((u, i) => {
         const f = Math.max(0, u.hp / u.maxHp);
+        const chipHtml = chips[i].length ? `<div class="unit-chips">${chips[i].map(([cls, label, t]) => `<span class="chip ${cls}">${label}${t ? ` ${t}` : ''}</span>`).join('')}</div>` : '';
         return `<div class="hud-unit"><div class="hud-unit-name"><b>${esc(u.name)}</b> <span>Lv ${u.level}${u.reloadLeft > 0 ? ' · reloading' : ''}</span></div>
-          <div class="unit-hp"><div class="unit-hpfill" style="width:${Math.min(1, f) * 100}%"></div>${f > 1 ? `<div class="unit-over" style="width:${Math.min(1, f - 1) * 100}%"></div>` : ''}</div></div>`;
-      }).join('');
+          <div class="unit-hp"><div class="unit-hpfill" style="width:${Math.min(1, f) * 100}%"></div>${f > 1 ? `<div class="unit-over" style="width:${Math.min(1, f - 1) * 100}%"></div>` : ''}</div>${chipHtml}</div>`;
+      });
+      this.el['hud-party'].innerHTML = [...fallen, ...living].join('');
     });
     // Active tags: count and which tiers are on.
     const tags = Object.entries(party.counts).sort((a, b) => b[1] - a[1]);

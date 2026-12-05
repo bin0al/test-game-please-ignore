@@ -26,7 +26,7 @@ export default {
       onEnd() {
         if (!target.alive) return;
         const r = k.g.rng();
-        if (r < 0.5) { k.heal(target, u.power(3)); return; }
+        if (r < 0.5) { k.heal(target, u.power(3), { source: u }); return; }
         const pick = Math.floor((r - 0.5) / 0.125);
         if (pick === 0) { target.takeDamage(1, { ignoreInvuln: true, fromEnemy: false }); k.g.fx.ring(target.x, target.y, 0.8, k.colors.poison, 0.3); }
         else if (pick === 1) k.buff(target, { key: 'alchemist:speed', stat: 'attackSpeed', value: u.power(0.3), duration: 8, source: u });

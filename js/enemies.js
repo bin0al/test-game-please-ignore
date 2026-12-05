@@ -209,7 +209,7 @@ export class Enemies {
   }
 
   renderBars() {
-    const q = this._barQ ??= new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.g.pitch);
+    const q = this.g.camera.quaternion, rx = Math.cos(this.g.yaw), ry = -Math.sin(this.g.yaw); // face the camera; offsets run along screen-right
     let n = 0;
     for (const e of this.list) {
       if (e.hp >= e.maxHp) continue;
@@ -219,7 +219,8 @@ export class Enemies {
       this._s.set(w + 0.08, 0.16, 1);
       this._m.compose(this._p, q, this._s);
       this.barBack.setMatrixAt(n, this._m);
-      this._p.set(e.x - w / 2 + w * f / 2, y, e.y);
+      const off = -w / 2 + w * f / 2;
+      this._p.set(e.x + off * rx, y, e.y + off * ry);
       this._s.set(Math.max(0.001, w * f), 0.09, 1);
       this._m.compose(this._p, q, this._s);
       this.barFill.setMatrixAt(n, this._m);

@@ -28,8 +28,9 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
   `units/` (one file per unit, plus `kit` model helpers and `common` shared attacks), `combat`
   (targeting, damage pipeline, DoTs/chill/chains/blasts/zones/projectiles, heals and buffs),
   `enemies`, `person` (base body model), `pickups` (XP gems and item drops), `map`, `spatial`,
-  `fx`, `ui`, `input`, `save`, `color` (OKHSL/OKHSV).
-- Debug keys: L = instant level-up, G = god mode. `window.game` is exposed for console poking.
+  `fx`, `ui`, `input`, `save`, `settings`, `color` (OKHSL/OKHSV).
+- Debug menu: pause, then enter the Konami code (see `docs/content-schema.md`). `window.game` is exposed for console poking.
+- Player settings (text size, zoom, camera tilt/rotation, screen filter) live in `js/settings.js` and the save.
 
 ## Visual style
 - Extremely simple low-poly 3D, all built in code. Orthographic camera at a fixed tilt.
