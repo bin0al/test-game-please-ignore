@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { computeMods } from './tags.js';
 import { applyShopMods } from './shop.js';
+import { formationOffsets } from './formation.js';
 
 export const MAX_PARTY = 7;      // before Party Size upgrades
 const PARTY_CAP = 10;            // most units any party can hold (formation slots and HP bars)
@@ -12,12 +13,8 @@ const LEVEL_DAMAGE = 0.3, LEVEL_HP = 0.2;
 const PARTY_SPEED = 4;
 const MIN_HIT = 1; // defense can lower a hit to this, never below (smaller hits are untouched)
 const UNIT_INVULN = 0.5;
-// Formation slots relative to the leader point, in move-direction space (+x is forward). The first
-// unit leads at the tip; the rest fill a hexagon behind it, nearest slots first, then (with Party
-// Size upgrades) the flanks and the tail.
-const SPACING = 1.05, H = SPACING * Math.sqrt(3) / 2;
-const SLOTS = [[0, 0], [-SPACING, 0], [-SPACING / 2, H], [-SPACING / 2, -H], [-SPACING * 1.5, H], [-SPACING * 1.5, -H], [-SPACING * 2, 0],
-  [-SPACING, 2 * H], [-SPACING, -2 * H], [-SPACING * 3, 0]];
+// Where each unit stands comes from the active formation (js/formation.js): offsets [forward,
+// right] around the steering point, which sits in the middle of the occupied spots.
 const FORMATION_TURN = 6; // radians per second the formation swings toward the move direction
 // How units chase their formation slot. Desired speed is distance × GAIN (so they slow as they
 // arrive, and trail their slot by about partySpeed / GAIN while marching), capped at partySpeed ×
@@ -187,6 +184,8 @@ export class Party {
     this.facing = Math.PI / 2;
     this.heading = this.facing; // formation direction; eases toward `facing`
     this.counts = {};
+    this.formation = null;
+    this.offsets = [];
     this.mods = applyShopMods(computeMods({}), g.shopBonus);
     this.maxSize = MAX_PARTY + g.shopBonus.partySize;
     this.statsDirty = false;
@@ -205,9 +204,14 @@ export class Party {
     this._m = new THREE.Matrix4(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
   }
 
-  /** World offset of formation slot i, rotated to the formation's heading. */
+  /** Switches formation; units walk to their new spots. */
+  setFormation(f) { this.formation = f; this.placeUnits(); }
+
+  placeUnits(n = this.units.length) { this.offsets = this.formation ? formationOffsets(this.formation, n) : []; }
+
+  /** World offset of unit i's spot, rotated to the formation's heading. */
   slotOffset(i) {
-    const [ox, oy] = SLOTS[i] ?? [0, 0], c = Math.cos(this.heading), s = Math.sin(this.heading);
+    const [ox, oy] = this.offsets[i] ?? [0, 0], c = Math.cos(this.heading), s = Math.sin(this.heading);
     return [ox * c - oy * s, ox * s + oy * c];
   }
 
@@ -225,6 +229,7 @@ export class Party {
 
   recruit(def) {
     this.fallen.shift();
+    this.placeUnits(this.units.length + 1);
     const [sx, sy] = this.slotOffset(this.units.length);
     const u = new Unit(this.g, def, this.leader.x + sx, this.leader.y + sy);
     this.units.push(u);
@@ -241,6 +246,7 @@ export class Party {
   }
 
   recount() {
+    this.placeUnits();
     const counts = {};
     for (const u of this.units) for (const t of u.def.tags) counts[t] = (counts[t] ?? 0) + 1;
     this.counts = counts;

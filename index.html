@@ -122,6 +122,40 @@
     .gold-summary > div { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; color: var(--c-ui-body); }
     .gold-summary .total { border-top: 1px solid var(--c-ui-tag); margin-top: 4px; padding-top: 6px; color: var(--c-ui-text); font-size: 20px; }
 
+    /* Formations: pictures, the editor, the HUD switch button */
+    .formation-svg circle.on { fill: var(--c-ui-select); }
+    .formation-svg circle.off { fill: rgb(255 255 255 / 0.18); }
+    .formation-svg text { fill: var(--c-ui-panel); font: 700 0.5px var(--font); text-anchor: middle; dominant-baseline: central; }
+    .formation-svg .front { fill: none; stroke: var(--c-ui-dim); stroke-width: 0.12; }
+    .menu-side .formation-svg { display: block; margin: 0 auto 8px; }
+    .formation-editor { background: rgb(0 0 0 / 0.55); }
+    .fe-panel { background: var(--c-ui-panel); border-radius: 10px; padding: 20px 26px; width: min(720px, calc(94vw / var(--ui-scale, 1))); box-sizing: border-box; box-shadow: 0 10px 40px rgb(0 0 0 / 0.5); zoom: var(--ui-scale, 1); }
+    .fe-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .fe-head h1 { margin: 0 0 4px; font-size: 28px; }
+    .fe-head .subtitle { margin: 0; }
+    .fe-count { font-size: 34px; font-weight: 700; white-space: nowrap; color: var(--c-ui-body); }
+    .fe-count.ok b { color: var(--c-ui-select); }
+    .fe-count.bad b { color: var(--c-ui-hp); }
+    .fe-grid { display: block; width: min(100%, calc(62vh / var(--ui-scale, 1))); margin: 8px auto; }
+    .fe-front { fill: var(--c-ui-dim); font: 700 0.32px var(--font); letter-spacing: 0.05px; text-anchor: middle; }
+    .fe-cell { cursor: pointer; }
+    .fe-cell circle { fill: rgb(255 255 255 / 0.05); stroke: rgb(255 255 255 / 0.22); stroke-width: 0.05; }
+    .fe-cell.on circle { fill: var(--c-ui-select); stroke: none; }
+    .fe-cell text { fill: var(--c-ui-panel); font: 700 0.46px var(--font); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+    .fe-cell.cursor circle { stroke: var(--c-ui-text); stroke-width: 0.1; }
+    .fe-cell.held circle { fill: var(--c-fx-buff); }
+    .fe-status { text-align: center; font-size: 18px; margin: 4px 0 10px; color: var(--c-ui-text); min-height: 1.4em; }
+    .fe-buttons { display: flex; justify-content: center; gap: 12px; }
+    .fe-buttons button { font: 600 18px var(--font); color: var(--c-ui-text); background: rgb(255 255 255 / 0.08); border: 2px solid rgb(255 255 255 / 0.15); border-radius: 8px; padding: 8px 22px; cursor: pointer; }
+    .fe-buttons button:disabled { opacity: 0.4; cursor: default; }
+    .fe-name { width: 100%; box-sizing: border-box; font: 600 22px var(--font); padding: 10px 12px; margin-bottom: 14px; border-radius: 8px; border: 2px solid var(--c-ui-select); background: rgb(0 0 0 / 0.3); color: var(--c-ui-text); }
+    .hud-formation { position: absolute; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; pointer-events: auto; cursor: pointer; zoom: var(--ui-scale, 1);
+      background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.15); border-radius: 8px; padding: 4px 10px 4px 4px; color: var(--c-ui-text); font: 600 16px var(--font); text-align: left; }
+    .hud-formation:empty { display: none; }
+    .hud-formation span { display: flex; flex-direction: column; }
+    .hud-formation small { font-size: 12px; font-weight: 500; color: var(--c-ui-body); }
+    .hud-buffs { bottom: 84px; }
+
     /* Screen filters */
     body[data-filter="pixel"] #game canvas { image-rendering: pixelated; }
     body[data-filter="noir"] #game canvas { filter: grayscale(1) contrast(1.25); }

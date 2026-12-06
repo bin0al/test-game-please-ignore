@@ -114,6 +114,14 @@ movement rather than where the touch began. Moving back more than the radius rev
 Smaller values reverse faster; larger values give more room for slow, partial-speed movement.
 `deadzonePx` is the distance from the center that counts as standing still.
 
+## Formations (`js/formation.js`)
+
+Layouts are generated grids of cells (key, x to the right, y forward), `SPACING` apart. A saved
+formation is `{ id, name, layout, positions: [cellKey, ...] }`, stored in `save.formations.list`;
+`save.formations.slots` holds the two in-game formation ids. `formationOffsets(f, n)` turns the
+first n positions (filled in behind if the formation is short) into offsets centered on the party's
+steering point.
+
 ## Debug menu
 
 Hidden: on the pause screen, enter up up down down left right left right B A Start (d-pad and

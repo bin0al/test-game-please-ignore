@@ -14,7 +14,8 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 - Playable in the browser via GitHub Pages (project site, not the user github.io site)
 - Targets PC + controller first (Xbox layout), also mouse/keyboard and mobile touch
   (drag anywhere for a virtual joystick). Menus: up/down moves, A confirms, B backs out;
-  left/right only adjusts a value, never moves between items.
+  left/right only adjusts a value, never moves between items. (Exception: the formation editor is a
+  spatial grid, so all four directions move its cursor.) Y / Q / Tab switches formation in play.
 - Saved progress (localStorage, versioned save object, references content by stable ID): gold,
   shop upgrade ranks, run records and settings
 
@@ -28,7 +29,8 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
   and validation, `party` (units, HP, levels, buffs, formation), `tags` (synergy tiers -> `mods`),
   `units/` (one file per unit, plus `kit` model helpers and `common` shared attacks), `combat`
   (targeting, damage pipeline, DoTs/chill/chains/blasts/zones/projectiles, heals and buffs),
-  `enemies`, `person` (base body model), `pickups` (XP gems, gold coins and item drops), `shop` (permanent upgrades), `map`, `spatial`,
+  `enemies`, `person` (base body model), `pickups` (XP gems, gold coins and item drops), `shop` (permanent upgrades), `formation` (layouts, saved formations, unit offsets) and
+  `formationEditor` (the spot-picking editor screen), `map`, `spatial`,
   `fx`, `ui`, `input`, `save`, `settings`, `color` (OKHSL/OKHSV).
 - Debug menu: pause, then enter the Konami code (see `docs/content-schema.md`); the unlock lasts one browser session.
 - Clean-start testing: main menu → Settings → Erase save data. `window.game` is exposed for console poking.
@@ -59,6 +61,8 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 ## Settled design decisions
 - Party of up to 7 units (10 with Party Size upgrades) steered together; each unit has its own HP; the run ends when all fall.
   Dead units stay dead (except Guardian Angel revives) but can be recruited again.
+- Formations: saved in a library; two are assigned to in-game slots and switched with Y. Unit i
+  stands at the formation's position i; the steering point is the middle of the occupied spots.
 - Picking a unit you already have levels it up (max 5). A full party is offered only level-ups;
   ground-drop items fill choices units can't. The formation faces the move direction, first unit leading. Runs start by picking a tag; you get a random unit with it.
 - Tag tiers at 2/3/4 unique units, all reached tiers active. Buffs that name their tag affect only

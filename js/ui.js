@@ -1,6 +1,8 @@
 // DOM-based HUD and menus. Menus are vertical lists: up/down moves, confirm picks, back cancels.
 // Mouse hover selects and click confirms; touch taps confirm.
 
+import { formationSvg } from './formation.js';
+
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const formatTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -68,7 +70,13 @@ export class Menu {
     this.index = (i + this.buttons.length) % this.buttons.length;
     this.buttons.forEach((b, k) => b.classList.toggle('selected', k === this.index));
     this.buttons[this.index].scrollIntoView({ block: 'nearest' });
-    const side = this.options[this.index].aside ?? this.aside;
+    this.updateSide();
+  }
+
+  /** Shows the selected option's `aside` (HTML, or a function returning it) or the menu's own. */
+  updateSide() {
+    let side = this.options[this.index]?.aside ?? this.aside;
+    if (typeof side === 'function') side = side();
     if (side !== this.sideHtml) {
       this.sideHtml = side;
       this.side.innerHTML = side;
@@ -79,6 +87,7 @@ export class Menu {
   /** Re-renders options that have `render` (after a value changed). */
   refresh() {
     this.options.forEach((o, i) => { if (o.render && this.buttons[i]) this.buttons[i].innerHTML = o.render(); });
+    this.updateSide();
   }
 
   confirm() {
@@ -139,8 +148,11 @@ export class Hud {
       <div class="hud-party"></div>
       <div class="hud-tags"></div>
       <div class="hud-buffs"></div>
+      <button class="hud-formation"></button>
       <div class="toast"></div>
       <div class="arrow-layer"></div>`;
+    this.formationButton = root.querySelector('.hud-formation');
+    this.formationButton.addEventListener('click', () => { this.formationClicked = true; });
     this.el = Object.fromEntries(['xpfill', 'level', 'timer', 'kills', 'hud-party', 'hud-tags', 'hud-buffs', 'toast', 'arrow-layer'].map(c => [c, root.querySelector('.' + c)]));
     this.arrowLayer = this.el['arrow-layer'];
     this.cache = {};
@@ -186,6 +198,11 @@ export class Hud {
         const pips = [2, 3, 4].map(c => `<i class="${n >= c ? 'on' : ''}"></i>`).join('');
         return `<div class="hud-tag ${n >= 2 ? 'active' : ''}"><span>${esc(name)} ${n}</span><span class="pips">${pips}</span></div>`;
       }).join('');
+    });
+    // Active formation: a small picture, its slot and name, and how to switch.
+    const f = party.formation, key = { gamepad: 'Y', touch: 'Tap' }[g.input.lastDevice] ?? 'Q';
+    this.set('formation', `${g.formationSlot}|${f?.id}|${f?.name}|${key}|${party.units.length}`, () => {
+      this.formationButton.innerHTML = f ? `${formationSvg(f, { size: 46, numbers: false, count: party.units.length })}<span><b>${g.formationSlot + 1}</b> ${esc(f.name)}<small>${key} to switch</small></span>` : '';
     });
     const buffs = g.partyBuffs.map(b => `+${Math.round(b.value * 100)}% ${b.stat === 'attackSpeed' ? 'attack speed' : b.stat} (${Math.ceil(b.remaining)}s)`).join(' · ');
     this.set('buffs', buffs, v => this.el['hud-buffs'].textContent = v);

@@ -1,7 +1,9 @@
 // Game state machine (title menus, playing, levelup, paused, gameover) and per-run orchestration.
 import * as THREE from 'three';
 import { TileMap } from './map.js';
-import { Party, MAX_LEVEL } from './party.js';
+import { Party, MAX_LEVEL, MAX_PARTY } from './party.js';
+import { formationSvg, LAYOUT_BY_ID } from './formation.js';
+import { FormationEditor } from './formationEditor.js';
 import { UNITS } from './units/index.js';
 import { TAGS, TAG_BY_ID, TIER_COUNTS } from './tags.js';
 import { Combat } from './combat.js';
@@ -129,6 +131,8 @@ export class Game {
     const allowed = u => !u.tags.includes(this.bannedTag) || u.tags.includes(this.favoredTag);
     if (options.some(allowed)) options = options.filter(allowed);
     const first = options[Math.floor(this.rng() * options.length)];
+    this.formationSlot = 0;
+    this.party.setFormation(this.slotFormation(0));
     this.party.recruit(first);
     this.state = 'playing';
     this.hud.show(true);
@@ -233,7 +237,10 @@ export class Game {
     input.update(dt);
     if (this.state === 'playing') {
       if (input.nav.pause) this.pause();
+      else if (input.nav.formation || this.hud.formationClicked) { this.hud.formationClicked = false; this.switchFormation(); this.update(dt); }
       else this.update(dt);
+    } else if (this.editor?.active) {
+      this.editor.handle(input.nav);
     } else if (this.menu.open) {
       if (this.state === 'paused' && this.trackKonami(input.tokens)) { /* swallow B, A and start mid-code */ }
       else if (this.state === 'paused' && input.nav.pause && !input.nav.back) this.resume();
@@ -263,10 +270,59 @@ export class Game {
       className: 'title',
       options: [
         { html: '<div class="opt-title">Start Game</div><div class="opt-desc">Choose a starting tag</div>', onSelect: () => this.showTagSelect() },
+        { html: '<div class="opt-title">Formations</div><div class="opt-desc">Arrange where your units stand</div>', onSelect: () => this.showFormations() },
         { html: '<div class="opt-title">Shop</div><div class="opt-desc">Permanent upgrades, bought with gold</div>', onSelect: () => this.showShop(() => this.showMainMenu()) },
         { html: '<div class="opt-title">Settings</div><div class="opt-desc">Text size, camera and screen filters</div>', onSelect: () => this.showSettings(() => this.showMainMenu(), true) },
       ],
     });
+  }
+
+  maxPartySize() { return MAX_PARTY + this.shopBonus.partySize; }
+
+  /** The formation in an in-game slot (0 or 1). */
+  slotFormation(i) {
+    const fm = this.save.formations;
+    return fm.list.find(f => f.id === fm.slots[i]) ?? fm.list[0];
+  }
+
+  /** Y / Q / Tab / the HUD button: swap to the other in-game formation. */
+  switchFormation() {
+    if (!this.party) return;
+    this.formationSlot = 1 - this.formationSlot;
+    const f = this.slotFormation(this.formationSlot);
+    this.party.setFormation(f);
+    this.hud.toast(`Formation ${this.formationSlot + 1}: ${f.name}`);
+  }
+
+  /** Formation library: the two in-game slots, every saved formation, and New. */
+  showFormations(keepIndex = false) {
+    this.state = 'title';
+    const fm = this.save.formations, max = this.maxPartySize();
+    const back = () => this.showMainMenu();
+    const slotPicker = i => ({
+      render: () => pickerHtml(`Formation ${i + 1}`, this.slotFormation(i).name, i ? 'Switch to it in a run with Y, Q or the formation button' : 'Used when a run starts'),
+      onAdjust: dir => {
+        const at = Math.max(0, fm.list.findIndex(f => f.id === fm.slots[i]));
+        fm.slots[i] = fm.list[(at + dir + fm.list.length) % fm.list.length].id;
+        writeSave(this.save);
+      },
+      aside: () => this.formationAside(this.slotFormation(i)),
+    });
+    const options = [slotPicker(0), slotPicker(1), ...fm.list.map(f => {
+      const n = f.positions.length, note = n === max ? `${n} positions` : n < max ? `${n} of ${max} positions: extras fill in behind` : `${n} positions: only the first ${max} are used`;
+      return {
+        html: `<div class="opt-head"><span class="opt-title">${esc(f.name)}</span><span class="opt-sub">${esc(LAYOUT_BY_ID[f.layout]?.name ?? '')}</span></div><div class="opt-desc">${note}</div>`,
+        onSelect: () => new FormationEditor(this, f, () => this.showFormations(true)).open(),
+        aside: this.formationAside(f),
+      };
+    }),
+    { html: '<div class="opt-title">New formation</div>', onSelect: () => new FormationEditor(this, null, () => this.showFormations(true)).open() },
+    { html: '<div class="opt-title">Back</div>', onSelect: back }];
+    this.menu.show({ title: 'Formations', subtitle: `Your party holds ${max} units. Each formation needs that many positions.`, options, onBack: back, className: 'settings formations', keepIndex });
+  }
+
+  formationAside(f) {
+    return `<h3>${esc(f.name)}</h3>${formationSvg(f, { size: 260, count: this.maxPartySize() })}<p class="opt-desc">${esc(LAYOUT_BY_ID[f.layout]?.name ?? '')} · front is up</p>`;
   }
 
   showTagSelect() {

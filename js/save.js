@@ -1,9 +1,12 @@
 // Versioned save in localStorage. Content is referenced only by stable string IDs.
+import { defaultFormations } from './formation.js';
+
 const KEY = 'test-game-please-ignore.save';
-const VERSION = 3;
+const VERSION = 4;
 
 // gold: unspent gold. shop: upgrade id -> rank bought. runSetup: last tag favor/banish picks.
-export const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, totalGold: 0, gold: 0, unbankedGold: 0, shop: {}, runSetup: {}, levels: {}, startTags: {}, settings: {} });
+// formations: { list: saved formations, slots: [id, id] for the two in-game formations }.
+export const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, totalGold: 0, gold: 0, unbankedGold: 0, shop: {}, runSetup: {}, formations: defaultFormations(), levels: {}, startTags: {}, settings: {} });
 
 export function loadSave() {
   try {
@@ -19,8 +22,11 @@ function migrate(save) {
   // Add a step here whenever VERSION increases.
   if (save.version === 1) { delete save.characters; save.startTags = {}; save.version = 2; } // characters became starting tags
   if (save.version === 2) save.version = 3; // gold and shop added (filled in from fresh())
+  if (save.version === 3) save.version = 4; // formations added (filled in from fresh())
   if (save.version !== VERSION) return fresh();
-  return { ...fresh(), ...save };
+  const out = { ...fresh(), ...save };
+  if (!out.formations?.list?.length) out.formations = defaultFormations();
+  return out;
 }
 
 export function writeSave(save) {
