@@ -20,7 +20,7 @@ const FORMATION_TURN = 6; // radians per second the formation swings toward the 
 // arrive, and trail their slot by about partySpeed / GAIN while marching), capped at partySpeed ×
 // (CAP + CAP_PER_TILE × distance) so far-off units hurry. ACCEL smooths starts and stops. Units
 // more than SNAP tiles from the party by path (stuck, or left far behind) jump to their slot.
-const FOLLOW = { GAIN: 7, CAP: 1.1, CAP_PER_TILE: 0.35, ACCEL: 12, SNAP: 14, SPREAD: 0.9 };
+const FOLLOW = { GAIN: 10, CAP: 1.1, CAP_PER_TILE: 0.35, ACCEL: 6, SNAP: 14, SPREAD: 0.9 };
 // Struggle: when no unit in the party can deal damage, support units fall back on a weak melee
 // swipe. Fixed damage and cooldown: no levels, buffs, synergies or enchantments apply.
 const STRUGGLE = { damage: 1, cooldown: 1.2, range: 1.4 };
