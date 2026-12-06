@@ -10,6 +10,9 @@
 // by whole map widths to the copy nearest it (rewrap), and the walls are drawn as a 3x3 block of
 // copies around the party. Non-wrapping maps treat everything past the edge as solid.
 import * as THREE from 'three';
+import { VOID_TILE, UNKNOWN_TILE, tileKind } from './tiles.js';
+
+export { VOID_TILE };
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -22,11 +25,6 @@ function loadImage(src) {
 
 const hex = (r, g, b) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
 
-// Shown for colors missing from the legend: a plain wall.
-const UNKNOWN_TILE = { walkable: false, height: 1 };
-// Transparent pixels: nothing there. Not walkable, no floor or wall drawn, and shots fly over it,
-// so a room's edge can be any shape instead of a hard grid edge.
-export const VOID_TILE = { walkable: false, void: true };
 
 export class TileMap {
   /** Reads a level's map block: `image` is a PNG, one pixel per tile, read through `legend` -> `tiles`. */
@@ -51,8 +49,7 @@ export class TileMap {
   }
 
   /**
-   * grid: { w, h, cells: tile defs row by row, wrap }. A tile def is { walkable, height,
-   * playerStart, marker, void }: `void` is empty space (see VOID_TILE); `marker` names a spot list in `this.markers` (tile centers), for
+   * grid: { w, h, cells: tile defs row by row, wrap }. Tile defs are described in js/tiles.js; `marker` names a spot list in `this.markers` (tile centers), for
    * modes to place things (enemy spawns, chests, bosses, exits).
    */
   constructor(grid, data) {
@@ -62,13 +59,15 @@ export class TileMap {
     this.solid = new Uint8Array(w * h);
     this.heights = new Float32Array(w * h);
     this.voids = new Uint8Array(w * h);
+    this.cells = cells;
     this.start = { x: w / 2, y: h / 2 };
     this.markers = {};
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, tile = cells[i];
-      this.solid[i] = tile.walkable ? 0 : 1;
-      this.voids[i] = tile.void ? 1 : 0;
-      this.heights[i] = tile.walkable || tile.void ? 0 : (tile.height ?? 1);
+      const kind = tileKind(tile);
+      this.solid[i] = kind === 'floor' ? 0 : 1;
+      this.voids[i] = kind === 'void' ? 1 : 0;
+      this.heights[i] = kind === 'wall' ? (tile.height ?? 1) : 0;
       if (tile.playerStart) this.start = { x: x + 0.5, y: y + 0.5 };
       if (tile.marker) (this.markers[tile.marker] ??= []).push({ x: x + 0.5, y: y + 0.5 });
     }
@@ -196,13 +195,15 @@ export class TileMap {
   buildMeshes(scene) {
     const { color } = this.data;
     const group = new THREE.Group();
-    // Floor: one plane with a subtle checker texture, one texel per tile.
+    // Ground: one plane, one texel per tile. Tiles with a color use it; floors without one get a
+    // subtle checker; uncolored void is left out (transparent).
     const tex = new Uint8Array(this.w * this.h * 4);
     const a = color('floor').rgb, b = color('floorAlt').rgb;
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
-      const c = (x + y) % 2 ? a : b;
+      const k = y * this.w + x, tile = this.cells[k];
+      const c = tile.color ? color(tile.color).rgb : (x + y) % 2 ? a : b;
       const i = ((this.h - 1 - y) * this.w + x) * 4;
-      tex[i] = c[0] * 255; tex[i + 1] = c[1] * 255; tex[i + 2] = c[2] * 255; tex[i + 3] = this.voids[y * this.w + x] ? 0 : 255;
+      tex[i] = c[0] * 255; tex[i + 1] = c[1] * 255; tex[i + 2] = c[2] * 255; tex[i + 3] = this.voids[k] && !tile.color ? 0 : 255;
     }
     const texture = new THREE.DataTexture(tex, this.w, this.h);
     texture.colorSpace = THREE.SRGBColorSpace;

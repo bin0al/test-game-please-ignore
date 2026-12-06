@@ -17,6 +17,12 @@ export const DEFAULT_RULES = {
   partyMods: {},          // added to the party's mods (same keys as tags.js computeMods)
   goldGain: 0,            // added to Gold Gain
   enemy: { hp: 0, damage: 0, spawns: 0, rewards: 0 }, // added to Enemy Strength / Enemy Spawns
+  // For the dungeon crawl mode (not written yet). By default enemies live in rooms and wake when
+  // the party enters, and cleared rooms stay cleared, so XP is limited and floors can't be farmed.
+  dungeon: {
+    enemyStream: false,   // true: enemies also trickle in from off screen, as in survival
+    roomsRespawn: false,  // true: cleared rooms fill up again after the party leaves
+  },
 };
 
 // Mods that only the shop sets (shop.js applyShopMods), so computeMods doesn't list them.
@@ -43,6 +49,7 @@ export function checkRules(rules, where) {
   const mods = { ...computeMods({}), ...SHOP_ONLY_MODS };
   for (const k of Object.keys(rules.partyMods ?? {})) if (!(k in mods)) out.push(`${where}: rules.partyMods has unknown mod "${k}".`);
   for (const k of Object.keys(rules.enemy ?? {})) if (!(k in DEFAULT_RULES.enemy)) out.push(`${where}: rules.enemy has unknown key "${k}".`);
+  for (const k of Object.keys(rules.dungeon ?? {})) if (!(k in DEFAULT_RULES.dungeon)) out.push(`${where}: rules.dungeon has unknown key "${k}".`);
   return out;
 }
 

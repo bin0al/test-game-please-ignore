@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { specToRgb, rgbToCss } from './color.js';
 import { MODES } from './modes/index.js';
 import { checkRules } from './rules.js';
+import { checkTiles } from './tiles.js';
 
 async function fetchJson(path) {
   const res = await fetch(path);
@@ -61,6 +62,7 @@ export async function loadData() {
     if (l.id !== levelIndex.levels[i]) warn(`${where}: id should match its file name "${levelIndex.levels[i]}".`);
     if (!l.map?.image) warn(`${where}: needs map.image.`);
     for (const tileId of Object.values(l.map?.legend ?? {})) if (!l.map.tiles?.[tileId]) warn(`${where}: legend names unknown tile "${tileId}".`);
+    for (const w of checkTiles(l.map?.tiles, where, colors)) warn(w);
     const mode = MODES[l.mode?.type];
     if (!mode) warn(`${where}: unknown mode type "${l.mode?.type}" (one of ${Object.keys(MODES).join(', ')}).`);
     else for (const w of mode.check(l.mode, { enemyById }, where)) warn(w);

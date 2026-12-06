@@ -26,9 +26,11 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 - Use relative paths everywhere (`./js/game.js`, not `/js/game.js`) since the site lives in a subfolder.
 - `.nojekyll` is at the repo root; keep it.
 - Local dev: `npm run dev` (browser-sync with live reload on port 3000).
+- Room connector/stitching checks: `node tests/rooms.mjs` (plain node, no test framework).
 - `js/`: `main` boot, `game` state machine, run setup and level-up offers, `data` JSON loading
   and validation, `modes/` (one file per game mode: pacing and run end; Survival for now), `rules`
-  (per-level run options: party size, unit pool, stat and enemy changes), `rng` (seeded run RNG), `party` (units, HP, levels, buffs, formation), `tags` (synergy tiers -> `mods`),
+  (per-level run options: party size, unit pool, stat and enemy changes), `rng` (seeded run RNG), `tiles` (tile kinds: floor/wall/void), `rooms` (room connectors, exact-fit
+  attaching and stitching for generated maps), `party` (units, HP, levels, buffs, formation), `tags` (synergy tiers -> `mods`),
   `units/` (one file per unit, plus `kit` model helpers and `common` shared attacks), `combat`
   (targeting, damage pipeline, DoTs/chill/chains/blasts/zones/projectiles, heals and buffs),
   `enemies`, `person` (base body model), `pickups` (XP gems, gold coins and item drops), `shop` (permanent upgrades), `formation` (layouts, saved formations, unit offsets) and

@@ -11,9 +11,9 @@
       "#00ff00": "playerStart"
     },
     "tiles": {
-      "floor":       { "walkable": true },
-      "wall":        { "walkable": false, "height": 1.0 },
-      "playerStart": { "walkable": true, "playerStart": true }
+      "floor":       { "kind": "floor" },
+      "wall":        { "kind": "wall", "height": 1.0 },
+      "playerStart": { "kind": "floor", "playerStart": true }
     }
   },
   "mode": {

@@ -20,6 +20,20 @@ are settled. Travis's decisions so far are under "Decisions"; open questions are
   risk/reward modifier picker (like dread modifiers in Into the Restless Ruins) may come much later.
 - **Levels stay bundled** (map + mode + rules) for now; picking map and mode separately may open
   up once the modes settle.
+- **Tiles** behave as floor, wall or void; everything else is looks (stone/cliff/rock = wall,
+  sand/grass/road = floor, water/lava/bushes = void). Special ground (slowing, hazards) is a
+  future possibility, nothing specific yet.
+- **Connection points** are exact pixel shapes in a key color (hot magenta in Travis's example).
+  Two rooms join when their connector pixels lie exactly on top of each other: the shared pixels
+  are the only overlap allowed, any extra connector pixel on either side fails the fit, and no
+  other defined tiles may overlap. Orientation works in 90° steps on the shared tile grid.
+- **Edges may touch**, never overlap. Void gaps between rooms up to a set size are filled from
+  the tiles on either side (water between two water edges), and floors facing each other across
+  a short straight gap join into an extra path.
+- **Floor length** (full clear: every enemy, item and room): small ~5 min, medium 7–10, large 15+.
+- **Dungeon enemies** are a run rule. Default: enemies wake when the party enters their room and
+  cleared rooms stay cleared (limited XP, no farming). Optional: an off-screen stream as well,
+  and/or rooms that refill.
 
 ## The three layers
 
@@ -54,59 +68,61 @@ don't need it, and it lets an unenclosed map mean "invisible boundary" instead o
 wrap. A wrapping map should be at least ~64 tiles each way, or the party sees its own copy and
 off-screen spawns land in view (the test map `field` is 72x72).
 
-### Void (done)
-Transparent pixels (alpha below 50%) are void: not walkable, no floor or wall drawn, and shots
-fly over them (they stop only at real walls). This lets rooms have any outline. In code it's
-`VOID_TILE` in `js/map.js`, and grid-built maps can use it directly.
+### Tile kinds and void (done)
+Every tile def has a `kind` (`js/tiles.js`): `floor` (walkable), `wall` (blocks walking and
+shots, drawn as a block) or `void` (blocks walking, shots fly over). A `color` (palette key) sets
+its look; floors without one use the checker, and void without one isn't drawn at all.
+Transparent pixels (alpha below 50%) are uncolored void: empty space, so rooms can have any
+outline. Water, lava and bushes are colored void; slowing ground or hazards would be extra keys.
 
 ### Markers (done)
 Any tile type can carry `"marker": "<name>"`; the map collects those tile centers into
 `map.markers[name]` (`map.randomMarker(name, rng)` picks one). Modes use them for enemy spawn
 points, chests, boss arenas, exits and so on. Survival doesn't use any yet.
 
-### Procedurally built maps from rooms (planned)
-`TileMap` is already built from a plain grid (`new TileMap({ w, h, cells, wrap }, data)`), so a
-generator only has to produce that grid (void where no room is) plus markers.
+### Procedurally built maps from rooms (core done, generator planned)
+`js/rooms.js` has the building blocks, tested against the three cases in Travis's connection
+diagram (an exact fit, a hook that overlaps the other room, a connector one pixel too long):
 
-- **Room files:** `data/rooms/<set>/<room>.png` plus one JSON per room set (a biome) with the
-  shared legend and tiles, and per room: weight, tags (`entrance`, `objective`, `boss`,
-  `treasure`, `checkpoint`, `filler`), min/max count per floor, and `transform: false` to forbid
-  rotating and mirroring.
-- **Footprint:** a room's footprint is its non-transparent pixels. Two placed rooms overlap only
-  if their footprints share a tile (optionally with a margin of a tile or two, so walls don't
-  touch awkwardly). Bounding boxes are just a quick first check.
-- **Connection points:** a run of connector-colored pixels on the room's footprint edge. The
-  legend maps that color to a connector key (`door`, `river`, `wideHall`); the run length is its
-  width; its facing is the direction toward the void next to it (so connectors can sit on
-  diagonal or ragged edges, not only the image border). Two connectors fit when key and width
-  match and they face each other. Rotation and mirroring transform connector positions and
-  facings with the room; with rotation limited to 90° steps, facings stay one of four directions.
-  Open question: whether diagonal facings are needed.
-- **Unused connection points:** each connector key names what happens when nothing attaches,
-  chosen per key in the room set: `fill` (paint the connector's tiles with a tile, such as a wall
-  or rubble), `cap` (place a small cap piece from the room set, such as a dead-end alcove, a
-  collapsed doorway or a pond, which is itself a mini-room with one connector), or `fade` (let
-  the floor taper off into void with a low wall or edge decoration). Caps keep the "no hard edge
-  into the void" promise without hand-fixing every room.
-- **Joints (optional):** small transition pieces (gate, bridge, landmark) that the generator can
-  place between two matching connectors, for smoother or more memorable transitions.
-- **Generator, critical path first:** seeded from `subRng(run seed, 'map')`.
+- `cellsFromPixels(rgba, w, h, legend)`: a room image to tile ids (transparent = not part of it).
+- `makeRoom({ id, w, h, cells, tiles, transform, ... })`: finds connection points: tiles whose
+  def has `connector: "<key>"`, grouped by touching pixels of the same key. Each records its
+  exact pixel shape and its facing (the side where it touches empty space most).
+- `orient(room, t)` / `orientations(room)`: the 8 rotations and mirrorings (deduplicated for
+  symmetric rooms); a room with `transform: false` keeps its one orientation.
+- `Layout`: `place(room, x, y)`, `fitTo(...)` / `attach(placedIndex, conn, room, conn)` (same
+  key, same shape, opposite facing, connector pixels exactly on top of each other, no other
+  overlap), `openConnectors()`, and `stitch({ maxGap })`, which returns the grid for
+  `new TileMap(grid, data)` plus `roomOf` (which room owns each tile) and the placed room list.
+- Connector tiles become their `joined` tile when attached (default `floor`) or `closed` when
+  left open (default `wall`).
+- **Gap fill** (`fillGaps`): straight runs of void between two different rooms, at most
+  `maxGap` long, take the tile from either side; when the sides differ, the higher
+  `gapPriority` wins (defaults void 2, wall 1, floor 0: water beside floor fills as water, floor
+  only bridges to floor). A tile can name a different `gapFill` tile. A room's own void is never
+  filled.
+
+Still to build:
+- **Room sets:** `data/rooms/<set>/` with the PNGs and a JSON holding the shared legend and
+  tiles, and per room: weight, tags (`entrance`, `objective`, `boss`, `treasure`, `checkpoint`,
+  `filler`), min/max per floor, `transform: false` where needed.
+- **Unused connection points:** beyond the `closed` tile, a key can name cap pieces (a dead-end
+  alcove, a collapsed doorway, a pond): tiny rooms with one matching connector, tried first, so
+  an unused door doesn't end in a hard edge. Fall back to `closed` if no cap fits.
+- **Generator** (seeded from `subRng(run seed, 'map')`):
   1. Place the entrance room.
-  2. Grow a critical path of N rooms (a range per floor) toward the objective: at each step pick
-     an open connector on the newest room, a fitting room and transform, and keep it if its
-     footprint doesn't overlap. Backtrack a step on dead ends.
-  3. Place the objective room (exit, boss, or both) at the end. Checkpoint rooms can be required
-     every K rooms along the path for long floors.
-  4. Branch side rooms off the path's open connectors (treasure, filler) until a room count or
-     area budget is met, with limits on branch depth.
-  5. Close every unused connector by its rule (fill, cap, fade).
-  6. Paint everything into one grid; collect markers; keep the room list (bounds, footprint,
-     room id, tags, path index) for room activation, checkpoints, a minimap or fog.
-  If any step fails after a few tries, restart from the next seed step.
-- **Hand-built floors:** a single big PNG (a static map) can also carry checkpoint and objective
-  markers, so hand-designed dungeons use the same mode.
-- **Rendering:** per-tile floor colors (tiles get a `floor` palette color instead of the
-  checker), and code-built props for decorative tiles (rocks, trees, still water).
+  2. Grow the critical path toward the objective: from the newest room's open connectors, try
+     weighted rooms in their orientations until one attaches; backtrack on dead ends.
+  3. Place the objective room (exit, boss, or both) at the end; require checkpoint rooms every K
+     rooms on long floors.
+  4. Branch side rooms (treasure, filler) off the path until the floor's size budget is met,
+     limiting branch depth.
+  5. Cap or close every unused connector, then `stitch`.
+  Floor size presets aim at full-clear times: small ~5 min, medium 7–10, large 15+. Room counts
+  get tuned once rooms exist and their scale is known.
+  Retry from the next seed step if a floor can't be completed.
+- **Hand-built floors:** a single PNG map can carry checkpoint and objective markers, so
+  hand-designed dungeons use the same mode.
 - **Pathfinding on big floors:** the BFS flow field covers the whole map each time the party
   changes tile. Fine up to a few hundred tiles square; past that, limit it to a radius around the
   party.
@@ -172,7 +188,10 @@ Built on the room generator. Instead of a stream of off-screen spawns, rooms hol
 the exit drive progress. Floors chain: taking the exit builds the next floor from the run seed
 and the floor number, keeping the party, XP and items. A boss room ends the final floor.
 
-New systems: room activation (needs the generator's room list), chests and other interactables,
+Enemy behavior follows the run rules' `dungeon` block (`enemyStream`, `roomsRespawn`; both off
+by default: enemies wake on room entry and cleared rooms stay cleared).
+
+New systems: room activation (the stitched grid's `roomOf` says which room the party is in), chests and other interactables,
 relics as the main reward, floor transitions (rebuild the map and clear enemies without ending
 the run), probably a minimap.
 
@@ -203,6 +222,7 @@ the normal game. All bonuses add, like every other bonus.
 | `partyMods` | Added to the party's mods, e.g. `{ "damage": 1, "maxHp": -0.5 }` (keys from `tags.js` `computeMods` plus `damage`, `maxHp`, `defense`, `moveSpeed`, `pickupRange`) |
 | `goldGain` | Added to Gold Gain |
 | `enemy.hp`, `enemy.damage`, `enemy.spawns`, `enemy.rewards` | Added to Enemy Strength / Enemy Spawns (rewards = XP, gold and drop chances) |
+| `dungeon.enemyStream`, `dungeon.roomsRespawn` | Dungeon crawl only (not written yet): also stream enemies in from off screen; refill cleared rooms. Both off by default |
 
 Likely next keys: `maxUnitLevel`, starting units or relics, an XP curve override, per-unit stat
 overrides, a drop table override, enemy speed.
@@ -223,7 +243,8 @@ shop's party size, and rule-sized parties fill extra units in behind.
 - `js/rules.js` with the keys above, applied to party size, unit pool, start tags, offers,
   rerolls, banishes, choices, party mods, gold and enemy scaling.
 - TileMap built from a grid (any source), `wrap` support, tile markers.
-- Void tiles from transparent pixels (added after the decisions above).
+- Tile kinds (floor / wall / void) with colors, and void from transparent pixels.
+- `js/rooms.js`: room parsing, orientations, exact connector fit, stitching and gap fill.
 - Seeded run RNG (`js/rng.js`): `g.seed`, `g.rng`, and `subRng(seed, label)` for separate
   streams (map generation, wave rolls).
 - `data/levels/field.json`: a 72x72 wrapping test map with a timed Monolith event.
@@ -232,27 +253,23 @@ shop's party size, and rule-sized parties fill extra units in behind.
 
 ## Open questions
 Maps and rooms
-1. Tile properties beyond wall, floor and void: water (blocks walking but not shots?), slowing
-   ground, hazards, low walls that block walking but not shots. Which matter first?
-2. Do connection points ever need diagonal facings, or are four directions (with rooms rotated
-   in 90° steps) enough? Free-angle rotation would make tiles stop lining up.
-3. Should the room footprints be allowed to touch, or always keep a gap of void between rooms
-   except at connections?
-4. Dungeon scale: rooms per floor (critical path length and side rooms), floors per run, and
-   roughly how long a full run should take.
-5. Dungeon enemies: only placed in rooms and woken on entry (doors close until cleared?), or a
-   slow stream as well so backtracking isn't free?
+1. Gap fill size: what `maxGap` feels right (currently 3 tiles)? Should it differ for floor
+   bridges (new paths change the layout) versus cosmetic fills like water?
+2. When a gap has different tiles on each side (water facing wall, floor facing water), are the
+   default winners right (void over wall over floor)?
+3. Should a connector's facing ever be ambiguous on purpose (a connector in a corner)? Right
+   now it's whichever side touches the most empty space, and a tie picks the first of N, E, S, W.
 
 Waves
-6. Pure "kill everything" waves, or a time limit per wave too? How should stragglers be handled
+4. Pure "kill everything" waves, or a time limit per wave too? How should stragglers be handled
    (arrows, auto-pull, a timer)?
 
 Dungeon and saves
-7. One suspended run in total, or one per mode?
-8. Relics: should they be designed before dungeon crawl (they look like its main reward)?
+5. One suspended run in total, or one per mode?
+6. Relics: should they be designed before dungeon crawl (they look like its main reward)?
 
 Rules and challenges
-9. Do challenges reward anything (gold multiplier, unlocks, a badge)?
-10. How large can "absurdly large" parties get? Past ~37 the formation grid needs to grow.
-11. Records: survival tracks best time per level. What should waves (wave reached?) and dungeons
-    (floor reached? clear time?) record?
+7. Do challenges reward anything (gold multiplier, unlocks, a badge)?
+8. How large can "absurdly large" parties get? Past ~37 the formation grid needs to grow.
+9. Records: survival tracks best time per level. What should waves (wave reached?) and dungeons
+   (floor reached? clear time?) record?
