@@ -6,8 +6,10 @@
 import { UNITS } from './units/index.js';
 import { TAG_BY_ID, computeMods } from './tags.js';
 
+export const MAX_PARTY_CAP = 20; // no rule or upgrade raises the party past this
+
 export const DEFAULT_RULES = {
-  maxPartySize: null,     // total party cap; null = 7 + Party Size upgrades
+  maxPartySize: null,     // total party cap (at most MAX_PARTY_CAP); null = 7 + Party Size upgrades
   shopUpgrades: true,     // false: the run ignores every shop upgrade (a clean challenge)
   units: { only: null, exclude: [] },     // unit ids that can be recruited or start the run
   startTags: { only: null, exclude: [] }, // tag ids offered on the starting-tag screen
@@ -46,6 +48,7 @@ export function checkRules(rules, where) {
     for (const id of rules.units?.[key] ?? []) if (!unitIds.has(id)) out.push(`${where}: rules.units.${key} names unknown unit "${id}".`);
     for (const id of rules.startTags?.[key] ?? []) if (!TAG_BY_ID[id]) out.push(`${where}: rules.startTags.${key} names unknown tag "${id}".`);
   }
+  if (rules.maxPartySize > MAX_PARTY_CAP) out.push(`${where}: rules.maxPartySize ${rules.maxPartySize} is over the cap of ${MAX_PARTY_CAP}; using ${MAX_PARTY_CAP}.`);
   const mods = { ...computeMods({}), ...SHOP_ONLY_MODS };
   for (const k of Object.keys(rules.partyMods ?? {})) if (!(k in mods)) out.push(`${where}: rules.partyMods has unknown mod "${k}".`);
   for (const k of Object.keys(rules.enemy ?? {})) if (!(k in DEFAULT_RULES.enemy)) out.push(`${where}: rules.enemy has unknown key "${k}".`);
@@ -56,6 +59,7 @@ export function checkRules(rules, where) {
 /** The rules for a run on `level`, with helpers for the places that read them. */
 export function resolveRules(game, level) {
   const r = merge(merge(DEFAULT_RULES, game.rules), level.rules);
+  if (r.maxPartySize != null) r.maxPartySize = Math.min(r.maxPartySize, MAX_PARTY_CAP);
   const only = r.units.only && new Set(r.units.only), exclude = new Set(r.units.exclude ?? []);
   r.unitAllowed = def => (!only || only.has(def.id)) && !exclude.has(def.id);
   const tagOnly = r.startTags.only && new Set(r.startTags.only), tagExclude = new Set(r.startTags.exclude ?? []);

@@ -34,6 +34,16 @@ are settled. Travis's decisions so far are under "Decisions"; open questions are
   island-hopping set fills the whole sea; tiles that should only bridge short gaps (floors) set
   a lower `gapMax`.
 - **Floor length** (full clear: every enemy, item and room): small ~5 min, medium 7–10, large 15+.
+- **Waves** are "kill everything" only, with waves split into kill-triggered steps (wave 5: 10 of
+  enemy A; when all are dead, 10 of enemy B; when 5 of those are dead, boss A).
+- **Suspended runs:** one in total.
+- **Relics are optional** for dungeon crawl: rooms may get chest/relic spots, but progress
+  through a dungeon must work without them.
+- **Challenges** give no reward beyond the gold found in the run. Later, achievements may unlock
+  features and rewards.
+- **Party size** never exceeds 20 (`MAX_PARTY_CAP`).
+- **Records:** survival keeps the longest time, waves the fastest clear, dungeons nothing for now
+  (random floors make times unreliable).
 - **Dungeon enemies** are a run rule. Default: enemies wake when the party enters their room and
   cleared rooms stay cleared (limited XP, no farming). Optional: an off-screen stream as well,
   and/or rooms that refill.
@@ -154,35 +164,45 @@ The existing mode, moved out of `game.js`/`enemies.js`. Added: timed `events`
 (`{ atSecond, announce, spawn: [{ enemy, count }] }`) for boss arrivals and ambushes. Enemy type
 transitions already work through each spawn's `fromSecond`/`toSecond` window.
 
-### Waves (planned)
-A state machine inside the mode: `announce → fight → cleared → intermission → ready prompt → next`.
-The ready prompt is a menu ("Wave 4 · Begin"), so waves work on any map with no special objects.
+### Waves (done, merchant planned)
+`js/modes/waves.js`. Each wave is a list of steps; a step sends its enemies (just off screen,
+queued if the enemy cap is reached), and the next step starts when enough of them are dead: all
+by default, or `next: { killed: n }`. A wave ends when every enemy it sent is dead. Then an
+intermission event runs and the ready prompt starts the next wave: a menu that opens by itself
+once nothing is left on the floor to pick up (with a "Not yet" option to look around first), and
+that stays in the pause menu as "Begin wave N" (the HUD says so). Clearing the last wave shows
+"Victory!" with the usual finish screen.
 
 ```json
 "mode": {
   "type": "waves",
+  "enemyHpGrowthPerWave": 0.15,
   "waves": [
-    { "groups": [ { "enemy": "drifter", "count": 20, "delay": 0 },
-                  { "enemy": "skitter", "count": 10, "delay": 5 } ],
-      "after": "intermission" },
-    { "groups": [ { "enemy": "monolith", "count": 1 } ], "after": "victory", "announce": "Final wave" }
+    { "steps": [ { "spawn": [ { "enemy": "drifter", "count": 10 } ] },
+                 { "spawn": [ { "enemy": "skitter", "count": 10 } ], "next": { "killed": 5 } },
+                 { "spawn": [ { "enemy": "monolith", "count": 1 } ], "announce": "A Monolith approaches" } ],
+      "intermission": "ambush" },
+    { "announce": "Final wave", "steps": [ ... ] }
   ],
   "intermissions": [
-    { "event": "merchant", "weight": 2, "stock": "basicMerchant" },
-    { "event": "lootPile", "weight": 3 },
-    { "event": "ambush",   "weight": 1 }
+    { "event": "lootPile", "weight": 3, "coins": 10, "coinValue": 3, "items": 1 },
+    { "event": "ambush",   "weight": 1, "spawn": [ { "enemy": "skitter", "count": 15 } ] },
+    { "event": "rest",     "weight": 1 }
   ]
 }
 ```
 
-New systems it needs:
-- **Intermission events** as small modules (`merchant`, `lootPile`, `ambush`, ...), picked from
-  a weighted pool or named per wave.
-- **Shops/NPCs:** a merchant's stock lists items with a price and a currency. Currencies:
-  `runGold` (this run's gold; spending it lowers what you bank), `gold` (banked gold, for rare
-  permanent items or unlocks), and named run currencies a mode can award (`bossTokens`). The run
-  keeps a `currencies` map, so new ones need no engine change; the HUD shows the ones the mode uses.
-- A way to point at stragglers when the fight drags (the drop arrows already do this for items).
+A wave's `intermission` names an event, `false` skips it, and leaving it out picks from the
+weighted pool. `data/levels/waves.json` ("Wave Trial") is a four-wave test level on the
+Proving Grounds map; its wave 2 is the example above.
+
+Still to build:
+- **Merchant** intermission (needs NPCs and an in-run shop). A merchant's stock lists items with
+  a price and a currency: `runGold` (this run's gold; spending it lowers what you bank), `gold`
+  (banked gold, for rare permanent items or unlocks), or a named run currency a mode awards
+  (`bossTokens`). The run keeps a `currencies` map, so new ones need no engine change; the HUD
+  shows the ones the mode uses.
+- A pointer to stragglers when a fight drags (the drop arrows already do this for items).
 
 ### Dungeon crawl (planned)
 Built on the room generator. Instead of a stream of off-screen spawns, rooms hold their enemies
@@ -193,11 +213,15 @@ and the floor number, keeping the party, XP and items. A boss room ends the fina
 Enemy behavior follows the run rules' `dungeon` block (`enemyStream`, `roomsRespawn`; both off
 by default: enemies wake on room entry and cleared rooms stay cleared).
 
+Relics are optional here: rooms may mark chest/relic spots, but a floor must be completable
+without them.
+
 New systems: room activation (the stitched grid's `roomOf` says which room the party is in), chests and other interactables,
 relics as the main reward, floor transitions (rebuild the map and clear enemies without ending
 the run), probably a minimap.
 
 ### Mid-run save (planned, for waves and dungeon crawl)
+One suspended run in total, across all modes.
 Save only at checkpoints (between waves, entering a floor, and in checkpoint rooms, which are
 room-set tags or map markers), never mid-fight, so there's no
 need to store enemies, projectiles or effects. A checkpoint stores: level id, run seed, floor or
@@ -230,12 +254,13 @@ Likely next keys: `maxUnitLevel`, starting units or relics, an XP curve override
 overrides, a drop table override, enemy speed.
 
 **Challenges** will be a menu of presets: `data/challenges/*.json` with a name, description, the
-level it uses and extra rules layered on top (possibly a reward or unlock). Rules are a content
+level it uses and extra rules layered on top. No rewards for now beyond the run's gold; later,
+achievements may unlock features and rewards. Rules are a content
 tool; a later risk/reward modifier picker would expose a curated few, each with a reward bonus.
 
-Known limits: formation grids hold about 37 spots (radius 3), so very large parties stack extra
-units on the middle until the grid grows; the formation editor still sizes formations to the
-shop's party size, and rule-sized parties fill extra units in behind.
+Party size is capped at 20 (`MAX_PARTY_CAP` in `js/rules.js`); formation grids have room for
+37. The formation editor sizes formations to the shop's party size, and rule-sized parties fill
+extra units in behind.
 
 ## Done in this pass
 - Level files split into `map` / `mode` / `rules`; `data/levels/index.json` lists them; all
@@ -247,6 +272,8 @@ shop's party size, and rule-sized parties fill extra units in behind.
 - TileMap built from a grid (any source), `wrap` support, tile markers.
 - Tile kinds (floor / wall / void) with colors, and void from transparent pixels.
 - `js/rooms.js`: room parsing, orientations, exact connector fit, stitching and gap fill.
+- Waves mode with kill-triggered steps, intermission events (loot pile, ambush, rest), the ready
+  prompt, a Victory finish, and fastest-clear records; party size capped at 20.
 - Seeded run RNG (`js/rng.js`): `g.seed`, `g.rng`, and `subRng(seed, label)` for separate
   streams (map generation, wave rolls).
 - `data/levels/field.json`: a 72x72 wrapping test map with a timed Monolith event.
@@ -254,16 +281,5 @@ shop's party size, and rule-sized parties fill extra units in behind.
   past the base cap were invisible.
 
 ## Open questions
-Waves
-1. Pure "kill everything" waves, or a time limit per wave too? How should stragglers be handled
-   (arrows, auto-pull, a timer)?
-
-Dungeon and saves
-2. One suspended run in total, or one per mode?
-3. Relics: should they be designed before dungeon crawl (they look like its main reward)?
-
-Rules and challenges
-4. Do challenges reward anything (gold multiplier, unlocks, a badge)?
-5. How large can "absurdly large" parties get? Past ~37 the formation grid needs to grow.
-6. Records: survival tracks best time per level. What should waves (wave reached?) and dungeons
-   (floor reached? clear time?) record?
+None right now. Next decisions will come with the merchant/NPC system, the room set format, and
+the dungeon crawl mode.

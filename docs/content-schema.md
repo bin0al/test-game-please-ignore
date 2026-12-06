@@ -46,7 +46,12 @@ in `docs/maps-and-modes.md`.
   `enemyHpGrowthPerMinute`, `maxEnemies`, `spawns` (a spawn with `keepsGrowing` keeps ramping up
   past its `toSecond`) and `events` (`{ atSecond, announce, spawn: [{ enemy, count }] }`: an
   announcement and a burst of enemies just off screen, for bosses and ambushes).
-- `rules`: run options such as `maxPartySize`, `units.only`/`exclude`, `startTags.only`/`exclude`,
+  **Waves** (`waves`): `waves` (each `{ announce, description, steps, intermission }`; a step is
+  `{ spawn: [{ enemy, count }], next: { killed: n }, announce }` and the next step starts once
+  `killed` of its enemies are dead, all by default), `intermissions` (weighted pool of
+  `lootPile` `{ coins, coinValue, items }`, `ambush` `{ spawn, announce }`, `rest`),
+  `enemyHpGrowthPerWave`, `maxEnemies`, `spawnPerSecond`. Records the fastest clear.
+- `rules`: run options such as `maxPartySize` (at most 20), `units.only`/`exclude`, `startTags.only`/`exclude`,
   `partyMods`, `enemy.hp`, `shopUpgrades: false`. The full list is in `js/rules.js` and
   `docs/maps-and-modes.md`. `game.json` can hold a `rules` block that applies to every level.
 

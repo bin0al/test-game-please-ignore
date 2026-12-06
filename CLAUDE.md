@@ -28,7 +28,7 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 - Local dev: `npm run dev` (browser-sync with live reload on port 3000).
 - Room connector/stitching checks: `node tests/rooms.mjs` (plain node, no test framework).
 - `js/`: `main` boot, `game` state machine, run setup and level-up offers, `data` JSON loading
-  and validation, `modes/` (one file per game mode: pacing and run end; Survival for now), `rules`
+  and validation, `modes/` (one file per game mode: pacing and run end; Survival and Waves), `rules`
   (per-level run options: party size, unit pool, stat and enemy changes), `rng` (seeded run RNG), `tiles` (tile kinds: floor/wall/void), `rooms` (room connectors, exact-fit
   attaching and stitching for generated maps), `party` (units, HP, levels, buffs, formation), `tags` (synergy tiers -> `mods`),
   `units/` (one file per unit, plus `kit` model helpers and `common` shared attacks), `combat`
@@ -64,7 +64,7 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 - Every hit carries `src = { unit }` so kills and effects know which unit caused them.
 
 ## Settled design decisions
-- Party of up to 7 units (10 with Party Size upgrades) steered together; each unit has its own HP; the run ends when all fall.
+- Party of up to 7 units (10 with Party Size upgrades; run rules can set up to 20) steered together; each unit has its own HP; the run ends when all fall.
   Dead units stay dead (except Guardian Angel revives) but can be recruited again.
 - Formations: saved in a library; two are assigned to in-game slots and switched with Y. Unit i
   stands at the formation's position i; the steering point is the middle of the occupied spots.

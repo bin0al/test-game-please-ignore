@@ -162,6 +162,15 @@ export class Game {
     return this.mapCache[level.id] ??= await TileMap.fromImage(level.id, level.map, this.data);
   }
 
+  /** A level's best result for menus, in its mode's terms ('' when none or not recorded). */
+  bestText(level) { return MODES[level.mode.type].bestText?.(this.save.levels[level.id]) ?? ''; }
+
+  /** A choice the mode asks for mid-run (the waves ready prompt). B / Back returns to play. */
+  showPrompt({ title, subtitle, options }) {
+    this.state = 'prompt';
+    this.menu.show({ title, subtitle, options, onBack: () => this.resume(), className: 'levelup' });
+  }
+
   /** The level picked in the menu. */
   get selectedLevel() { return this.data.levelById[this.levelId]; }
 
@@ -290,11 +299,11 @@ export class Game {
   showMainMenu() {
     this.state = 'title';
     this.hud.show(false);
-    const lvl = this.selectedLevel, best = this.save.levels[lvl.id]?.bestSeconds ?? 0;
+    const lvl = this.selectedLevel, best = this.bestText(lvl);
     const several = this.data.levels.length > 1;
     this.menu.show({
       title: 'Test Game Please Ignore',
-      subtitle: `${esc(lvl.name)} · ${MODES[lvl.mode.type].summary(lvl.mode)}${best ? ` · best ${formatTime(best)}` : ''}<br><span class="gold-text">${this.save.gold} gold</span>`,
+      subtitle: `${esc(lvl.name)} · ${MODES[lvl.mode.type].summary(lvl.mode)}${best ? ` · ${best}` : ''}<br><span class="gold-text">${this.save.gold} gold</span>`,
       className: 'title',
       options: [
         { html: `<div class="opt-title">Start Game</div><div class="opt-desc">${several ? 'Choose a level and a starting tag' : 'Choose a starting tag'}</div>`, onSelect: () => (several ? this.showLevelSelect() : this.showTagSelect()) },
@@ -362,9 +371,9 @@ export class Game {
       className: 'title',
       onBack: () => this.showMainMenu(),
       options: levels.map(l => {
-        const best = this.save.levels[l.id]?.bestSeconds ?? 0;
+        const best = this.bestText(l);
         return {
-          html: `<div class="opt-head"><span class="opt-title">${esc(l.name)}</span><span class="opt-sub">${MODES[l.mode.type].summary(l.mode)}${best ? ` · best ${formatTime(best)}` : ''}</span></div>${l.description ? `<div class="opt-desc">${esc(l.description)}</div>` : ''}`,
+          html: `<div class="opt-head"><span class="opt-title">${esc(l.name)}</span><span class="opt-sub">${MODES[l.mode.type].summary(l.mode)}${best ? ` · ${best}` : ''}</span></div>${l.description ? `<div class="opt-desc">${esc(l.description)}</div>` : ''}`,
           onSelect: () => { this.levelId = l.id; this.save.lastLevel = l.id; writeSave(this.save); this.showTagSelect(); },
         };
       }),
@@ -660,6 +669,7 @@ export class Game {
     this.konami = 0;
     const options = [
       { html: '<div class="opt-title">Resume</div>', onSelect: () => this.resume() },
+      ...(this.mode.pauseOptions?.() ?? []),
       { html: '<div class="opt-title">Settings</div>', onSelect: () => this.showSettings(() => this.pause()) },
     ];
     if (this.debugUnlocked) options.push({ html: '<div class="opt-title">Debug</div>', onSelect: () => this.showDebug() });
@@ -779,7 +789,7 @@ export class Game {
   recordRunOnce() {
     if (this.recorded) return;
     this.recorded = true;
-    this.save = recordRun(this.save, { levelId: this.levelDef.id, startTag: this.startTag, seconds: this.time, kills: this.kills, level: this.level, won: this.survived });
+    this.save = recordRun(this.save, { levelId: this.levelDef.id, startTag: this.startTag, seconds: this.time, kills: this.kills, level: this.level, won: this.survived, clearSeconds: MODES[this.levelDef.mode.type].recordsClearTime ? this.time : null });
   }
 
   /**
@@ -819,7 +829,7 @@ export class Game {
    * The mode reached a point where the run can end well (survival: the level's time, then every few
    * minutes in endless): finish now, or keep going if `endlessAllowed` (next chance at `nextExit`).
    */
-  offerExit({ endlessAllowed = false, nextExit = null } = {}) {
+  offerExit({ endlessAllowed = false, nextExit = null, title = null } = {}) {
     const first = !this.survived;
     this.survived = true;
     this.state = 'exit';
@@ -833,7 +843,7 @@ export class Game {
       onSelect: () => { this.mode.continueEndless?.(); this.resume(); },
     });
     this.menu.show({
-      title: first ? 'You survived!' : `${formatTime(this.time)} survived`,
+      title: title ?? (first ? 'You survived!' : `${formatTime(this.time)} survived`),
       subtitle: `${formatTime(this.time)} · level ${this.level} · ${this.kills} kills · <span class="gold-text">${Math.floor(this.runGold)} gold</span> this run`,
       body: this.runStats(),
       className: 'gameover',

@@ -11,6 +11,9 @@ export class SurvivalMode {
   /** Short line for menus ("Survive 10:00"). */
   static summary(cfg) { return `Survive ${formatTime(cfg.durationSeconds)}`; }
 
+  /** Best-result text for menus from a level's save record. */
+  static bestText(rec) { return rec?.bestSeconds ? `best ${formatTime(rec.bestSeconds)}` : ''; }
+
   /** Content problems in a level's mode block, as strings. */
   static check(cfg, data, where) {
     const out = [];

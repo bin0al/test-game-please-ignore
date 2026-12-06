@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { computeMods } from './tags.js';
 import { applyShopMods } from './shop.js';
-import { applyRuleMods } from './rules.js';
+import { applyRuleMods, MAX_PARTY_CAP } from './rules.js';
 import { formationOffsets } from './formation.js';
 
 export const MAX_PARTY = 7;      // before Party Size upgrades
@@ -225,7 +225,7 @@ export class Party {
     this.formation = null;
     this.offsets = [];
     this.mods = applyRuleMods(applyShopMods(computeMods({}), g.shopBonus), g.rules);
-    this.maxSize = g.rules?.maxPartySize ?? MAX_PARTY + g.shopBonus.partySize;
+    this.maxSize = Math.min(MAX_PARTY_CAP, g.rules?.maxPartySize ?? MAX_PARTY + g.shopBonus.partySize);
     this.statsDirty = false;
     this.cleanseTimer = 0;
     this.hurtColor = g.data.color('playerDamaged').three;
