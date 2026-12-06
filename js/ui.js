@@ -204,7 +204,8 @@ export class Hud {
     this.set('formation', `${g.formationSlot}|${f?.id}|${f?.name}|${key}|${party.units.length}`, () => {
       this.formationButton.innerHTML = f ? `${formationSvg(f, { size: 46, numbers: false, count: party.units.length })}<span><b>${g.formationSlot + 1}</b> ${esc(f.name)}<small>${key} to switch</small></span>` : '';
     });
-    const buffs = g.partyBuffs.map(b => `+${Math.round(b.value * 100)}% ${b.stat === 'attackSpeed' ? 'attack speed' : b.stat} (${Math.ceil(b.remaining)}s)`).join(' · ');
+    const statName = { attackSpeed: 'attack speed', xpGain: 'XP' };
+    const buffs = g.partyBuffs.map(b => `+${Math.round(b.value * 100)}% ${statName[b.stat] ?? b.stat} (${b.pending ? 'next wave' : b.remaining === Infinity ? 'this wave' : `${Math.ceil(b.remaining)}s`})`).join(' · ');
     this.set('buffs', buffs, v => this.el['hud-buffs'].textContent = v);
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;

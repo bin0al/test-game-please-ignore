@@ -9,6 +9,7 @@ import { okhsl } from './color.js';
 
 const MAX_GEMS = 800;
 const MAX_COINS = 300;
+const COIN_FALL_SPEED = 9; // tiles per second for coins dropping from the sky
 const PULL_ACCEL = 30; // flying pickups speed up so a Black Hole can reel in the whole map
 
 /** Pickup range in world units, from the party's center (Collection Range upgrades widen it). */
@@ -160,10 +161,11 @@ export class Coins {
     if (rolls) this.drop(e.x, e.y, e.def.gold * rolls);
   }
 
-  drop(x, y, value) {
+  /** fall: height it drops in from (Midas' Rain); it can't be picked up until it lands. */
+  drop(x, y, value, { fall = 0 } = {}) {
     if (this.list.length >= MAX_COINS) { this.list[this.list.length - 1].value += value; return; }
     const a = this.g.rng() * Math.PI * 2;
-    this.list.push({ x: x + Math.cos(a) * 0.2, y: y + Math.sin(a) * 0.2, value, flying: false, flyTime: 0, dead: false, spin: this.g.rng() * 6 });
+    this.list.push({ x: x + Math.cos(a) * 0.2, y: y + Math.sin(a) * 0.2, value, flying: false, flyTime: 0, dead: false, spin: this.g.rng() * 6, fall });
   }
 
   collectAll() { for (const c of this.list) c.flying = true; }
@@ -171,6 +173,7 @@ export class Coins {
   update(dt) {
     const g = this.g, pl = g.party, r2 = pickupRange(g) ** 2;
     for (const c of this.list) {
+      if (c.fall > 0) { c.fall = Math.max(0, c.fall - COIN_FALL_SPEED * dt); continue; }
       if (!c.flying && (pl.x - c.x) ** 2 + (pl.y - c.y) ** 2 < r2) c.flying = true;
       if (c.flying && fly(g, c, dt)) { c.dead = true; g.gainGold(c.value); }
     }
@@ -182,7 +185,7 @@ export class Coins {
     let n = 0;
     for (const c of this.list) {
       this._q.setFromAxisAngle(this._y, t * 3 + c.spin);
-      this._p.set(c.x, 0.28 + Math.sin(t * 4 + c.spin) * 0.05, c.y);
+      this._p.set(c.x, 0.28 + Math.sin(t * 4 + c.spin) * 0.05 + c.fall, c.y);
       this._s.setScalar(Math.min(1.8, 1 + Math.log2(c.value) * 0.15));
       this.mesh.setMatrixAt(n++, this._m.compose(this._p, this._q, this._s));
     }

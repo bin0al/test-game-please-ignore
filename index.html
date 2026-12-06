@@ -33,6 +33,9 @@
     .hud-buffs { position: absolute; right: 16px; bottom: 16px; font-size: 17px; font-weight: 600; color: var(--c-fx-buff); text-align: right; }
     .arrow-layer { position: absolute; inset: 0; overflow: hidden; }
     .drop-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -9px 0 0 -14px; border-top: 9px solid transparent; border-bottom: 9px solid transparent; border-left: 18px solid var(--c-drop-glow); display: none; transform-origin: 14px 9px; }
+    .fixture-label { position: absolute; left: 0; top: 0; display: none; white-space: nowrap; font-size: calc(15px * var(--ui-scale, 1)); font-weight: 600; color: var(--c-ui-text); text-shadow: 0 1px 3px #000, 0 0 2px #000; }
+    .fixture-label.bomb { font-size: calc(30px * var(--ui-scale, 1)); font-weight: 800; color: var(--c-ui-hp); font-variant-numeric: tabular-nums; }
+    .glitch { position: absolute; inset: 0; display: none; pointer-events: none; }
     .toast { position: absolute; top: 25%; left: 0; right: 0; text-align: center; font-size: 24px; font-weight: 600; color: var(--c-fx-buff); opacity: 0; transition: opacity 0.3s; }
 
     /* Menus */

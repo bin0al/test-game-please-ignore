@@ -17,6 +17,7 @@ import { SETTINGS, defaultSettings, stepSetting, applySettings } from './setting
 import { MODES } from './modes/index.js';
 import { resolveRules } from './rules.js';
 import { makeRng, newSeed } from './rng.js';
+import { Fixtures, INTERMISSIONS } from './intermissions.js';
 
 // Up up down down left right left right B A start, on the pause screen, unlocks the debug menu.
 const KONAMI = ['up', 'up', 'down', 'down', 'left', 'right', 'left', 'right', 'b', 'a', 'start'];
@@ -126,6 +127,7 @@ export class Game {
     this.map.flowFrom = -1;
     this.map.buildMeshes(this.scene);
     this.fx = new Fx(this.scene);
+    this.fixtures?.clear();
     this.partyBuffs = [];
     this.time = 0; this.kills = 0; this.level = 1; this.xp = 0;
     const Mode = MODES[this.levelDef.mode.type];
@@ -136,6 +138,7 @@ export class Game {
     this.gems = new Gems(this);
     this.coins = new Coins(this);
     this.drops = new Drops(this);
+    this.fixtures = new Fixtures(this);
     this.xpToNext = this.xpForLevel(1);
     this.pendingLevelUps = 0;
     this.rerollsUsed = 0;
@@ -186,13 +189,16 @@ export class Game {
 
   xpForLevel(n) { const c = this.data.game.xpCurve; return c.firstLevel + c.increasePerLevel * (n - 1); }
 
-  /** Timed buffs on the whole party (from drops). Refresh on reapply. */
-  addPartyBuff({ key, stat, value, duration }) {
+  /**
+   * Timed buffs on the whole party (from drops and events). Repeat pickups add their time. `wave`:
+   * lasts for one wave (Waves mode); `pending`: waiting for that wave to start, so it does nothing yet.
+   */
+  addPartyBuff({ key, stat, value, duration, wave = false, pending = false }) {
     const cur = this.partyBuffs.find(b => b.key === key);
-    if (cur) { cur.remaining += duration; cur.value = value; } // repeat pickups add their time
-    else this.partyBuffs.push({ key, stat, value, remaining: duration });
+    if (cur) { cur.remaining += duration; cur.value = value; }
+    else this.partyBuffs.push({ key, stat, value, remaining: duration, wave, pending });
   }
-  partyBuffTotal(stat) { let v = 0; for (const b of this.partyBuffs) if (b.stat === stat) v += b.value; return v; }
+  partyBuffTotal(stat) { let v = 0; for (const b of this.partyBuffs) if (b.stat === stat && !b.pending) v += b.value; return v; }
 
   /** Gold picked up this run (Gold Gain applies). Banked into the save when the run ends or is left. */
   gainGold(v) { this.runGold += v * this.goldMultiplier(); }
@@ -205,8 +211,9 @@ export class Game {
     writeSave(this.save);
   }
 
-  gainXp(v) {
-    this.xp += v * (1 + this.party.mods.xpGain);
+  /** raw: skip XP Gain bonuses (for rewards counted in whole levels). */
+  gainXp(v, raw = false) {
+    this.xp += raw ? v : v * Math.max(0, 1 + this.party.mods.xpGain + this.partyBuffTotal('xpGain'));
     while (this.xp >= this.xpToNext) {
       this.xp -= this.xpToNext;
       this.level++;
@@ -214,6 +221,16 @@ export class Game {
       this.pendingLevelUps++;
     }
   }
+
+  /** XP for exactly n more levels from where the bar is now. */
+  xpForLevels(n) {
+    let need = this.xpToNext - this.xp;
+    for (let i = 1; i < n; i++) need += this.xpForLevel(this.level + i);
+    return need;
+  }
+
+  /** A reward of n whole levels (taken as level-ups once play resumes). */
+  grantLevels(n) { this.gainXp(this.xpForLevels(n) + 1e-6, true); }
 
   onEnemyKilled(e, src) {
     this.kills++;
@@ -243,9 +260,11 @@ export class Game {
     this.gems.update(dt);
     this.coins.update(dt);
     this.drops.update(dt);
+    this.fixtures.update(dt);
+    if (this.state !== 'playing') return; // an event opened a menu
     this.fx.update(dt);
     // Wrapping maps: keep enemies and pickups on the map copy nearest the party.
-    this.map.rewrap([this.enemies.list, this.gems.list, this.coins.list, this.drops.list], this.party.x, this.party.y);
+    this.map.rewrap([this.enemies.list, this.gems.list, this.coins.list, this.drops.list, this.fixtures.list], this.party.x, this.party.y);
 
     this.mode.update(dt); // spawning, timed events, and the end of the run
     if (this.state !== 'playing') return;
@@ -262,6 +281,7 @@ export class Game {
       this.gems.render();
       this.coins.render();
       this.drops.render();
+      this.fixtures.render();
       this.combat.render();
       this.party.render();
     }
@@ -488,8 +508,10 @@ export class Game {
    * of the cap offers each of its capstones as its own card instead of a plain level-up (Tag Banish
    * doesn't touch them; Tag Favor counts the tags a capstone adds);
    * ground items and a pile of gold only fill slots no unit can. `skip`: offer keys already shown.
+   * `tag`: only units with that tag (events like the Arms Dealer); `filler: false` leaves out items
+   * and gold, so fewer than n offers (or none) can come back.
    */
-  offers(n, skip = new Set()) {
+  offers(n, skip = new Set(), { tag = null, filler = true } = {}) {
     const party = this.party, pool = [];
     const favored = def => this.favoredTag && def.tags.includes(this.favoredTag);
     const bannedTag = def => this.bannedTag && def.tags.includes(this.bannedTag);
@@ -505,13 +527,61 @@ export class Game {
         if (!skip.has(key) && !this.banished.has(key)) pool.push({ type: 'capstone', unit: u, def: u.def, cap, key, w: w({ tags: [...u.tags, ...(cap.addTags ?? [])] }) });
       }
     }
-    const offers = this.weightedPick(pool, n);
-    if (offers.length < n) {
+    const offers = this.weightedPick(tag ? pool.filter(o => (o.unit ?? o.def).tags.includes(tag)) : pool, n);
+    if (offers.length < n && filler) {
       const filler = Object.entries(this.data.drops.pickups).map(([id, def]) => ({ type: 'item', id, def, key: id }));
       filler.push({ type: 'gold', key: 'gold' });
       offers.push(...this.shuffle(filler.filter(o => !skip.has(o.key))).slice(0, n - offers.length));
     }
     return offers;
+  }
+
+  /** A menu option for one offer (a level-up card, or an event's). `done` runs after it is taken. */
+  offerOption(o, done) {
+    const party = this.party;
+    if (o.type === 'recruit') return {
+      html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub new">Recruit${party.units.length + 1 === party.maxSize ? ' · fills the party' : ''}</span></div>
+             <div class="opt-desc">${esc(o.def.ability)}</div><div class="opt-flavor">${esc(o.def.description)}</div>${this.unitTags(o.def, true)}`,
+      onSelect: () => { this.applyOffer(o); done(); },
+      aside: this.tagSummary(o.def),
+    };
+    if (o.type === 'level') return {
+      html: `<div class="opt-head"><span class="opt-title">${esc(o.unit.name)}</span><span class="opt-sub">Lv ${o.unit.level} → ${o.unit.level + 1}</span></div>
+             <div class="opt-desc">${esc(o.unit.ability)}</div><div class="opt-flavor">${esc(o.unit.description)}</div>
+             <div class="opt-desc up">${esc(levelUpText(o.unit.def, o.unit.level))}</div>${this.unitTags(o.unit, false)}`,
+      onSelect: () => { this.applyOffer(o); done(); },
+    };
+    if (o.type === 'capstone') {
+      const c = o.cap, after = { tags: [...new Set([...o.unit.tags, ...(c.addTags ?? [])])].filter(t => !c.removeTags?.includes(t)) };
+      return {
+        html: `<div class="opt-head"><span class="opt-title">${esc(o.unit.name)}</span><span class="opt-sub new">Lv ${o.unit.level} → ${o.unit.level + 1} · Capstone</span></div>
+               <div class="opt-capstone">${esc(c.name)}</div>${c.summary ? `<div class="opt-desc up">${esc(c.summary)}</div>` : ''}
+               <div class="opt-desc">${esc(c.ability ?? o.unit.ability)}</div>${c.description ? `<div class="opt-flavor">${esc(c.description)}</div>` : ''}
+               ${this.unitTags(after, c.addTags ?? [])}`,
+        onSelect: () => { this.applyOffer(o); done(); },
+        aside: this.tagSummary({ tags: c.addTags ?? [] }),
+      };
+    }
+    if (o.type === 'gold') {
+      const amount = this.goldOfferAmount(), shown = Math.floor(amount * this.goldMultiplier());
+      return {
+        html: `<div class="opt-head"><span class="opt-title">Pile of Gold</span><span class="opt-sub">Gold</span></div><div class="opt-desc"><span class="gold-text">+${shown} gold</span>, kept after the run for the shop.</div>`,
+        onSelect: () => { this.gainGold(amount); this.hud.toast(`+${shown} gold`); done(); },
+      };
+    }
+    return {
+      html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">Item</span></div><div class="opt-desc">${esc(describePickup(o.def))}</div>`,
+      onSelect: () => { this.drops.applyPickup(o.id, o.def); done(); },
+    };
+  }
+
+  /** Carries out a unit offer (recruit, level-up or capstone) and returns a line saying what happened. */
+  applyOffer(o) {
+    const party = this.party;
+    if (o.type === 'recruit') { party.recruit(o.def); return `${o.def.name} joins the party`; }
+    if (o.type === 'level') { party.levelUp(o.unit); return `${o.unit.name} reaches level ${o.unit.level}`; }
+    if (o.type === 'capstone') { party.applyCapstone(o.unit, o.cap); return `${o.unit.name}: ${o.cap.name}`; }
+    return '';
   }
 
   levelUpChoices() { return (this.rules.levelUpChoices ?? this.data.game.levelUpChoices) + this.party.mods.extraChoices; }
@@ -523,45 +593,7 @@ export class Game {
     if (how === 'new') this.freeRerolls = this.party.mods.freeRerollPerLevelUp;
     if (how !== 'keep') this.currentOffers = this.offers(this.levelUpChoices());
     const offers = this.currentOffers, party = this.party;
-    const options = offers.map(o => {
-      if (o.type === 'recruit') return {
-        html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub new">Recruit${party.units.length + 1 === party.maxSize ? ' · fills the party' : ''}</span></div>
-               <div class="opt-desc">${esc(o.def.ability)}</div><div class="opt-flavor">${esc(o.def.description)}</div>${this.unitTags(o.def, true)}`,
-        onSelect: () => {
-          party.recruit(o.def);
-          this.finishLevelUp();
-        },
-        aside: this.tagSummary(o.def),
-      };
-      if (o.type === 'level') return {
-        html: `<div class="opt-head"><span class="opt-title">${esc(o.unit.name)}</span><span class="opt-sub">Lv ${o.unit.level} → ${o.unit.level + 1}</span></div>
-               <div class="opt-desc">${esc(o.unit.ability)}</div><div class="opt-flavor">${esc(o.unit.description)}</div>
-               <div class="opt-desc up">${esc(levelUpText(o.unit.def, o.unit.level))}</div>${this.unitTags(o.unit, false)}`,
-        onSelect: () => { party.levelUp(o.unit); this.finishLevelUp(); },
-      };
-      if (o.type === 'capstone') {
-        const c = o.cap, after = { tags: [...new Set([...o.unit.tags, ...(c.addTags ?? [])])].filter(t => !c.removeTags?.includes(t)) };
-        return {
-          html: `<div class="opt-head"><span class="opt-title">${esc(o.unit.name)}</span><span class="opt-sub new">Lv ${o.unit.level} → ${o.unit.level + 1} · Capstone</span></div>
-                 <div class="opt-capstone">${esc(c.name)}</div>${c.summary ? `<div class="opt-desc up">${esc(c.summary)}</div>` : ''}
-                 <div class="opt-desc">${esc(c.ability ?? o.unit.ability)}</div>${c.description ? `<div class="opt-flavor">${esc(c.description)}</div>` : ''}
-                 ${this.unitTags(after, c.addTags ?? [])}`,
-          onSelect: () => { party.applyCapstone(o.unit, c); this.finishLevelUp(); },
-          aside: this.tagSummary({ tags: c.addTags ?? [] }),
-        };
-      }
-      if (o.type === 'gold') {
-        const amount = this.goldOfferAmount(), shown = Math.floor(amount * this.goldMultiplier());
-        return {
-          html: `<div class="opt-head"><span class="opt-title">Pile of Gold</span><span class="opt-sub">Gold</span></div><div class="opt-desc"><span class="gold-text">+${shown} gold</span>, kept after the run for the shop.</div>`,
-          onSelect: () => { this.gainGold(amount); this.hud.toast(`+${shown} gold`); this.finishLevelUp(); },
-        };
-      }
-      return {
-        html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">Item</span></div><div class="opt-desc">${esc(describePickup(o.def))}</div>`,
-        onSelect: () => { this.drops.applyPickup(o.id, o.def); this.finishLevelUp(); },
-      };
-    });
+    const options = offers.map(o => this.offerOption(o, () => this.finishLevelUp()));
     const left = this.rerollsLeft(), free = this.freeRerolls > 0;
     let focus = 0;
     if (offers.length && (free || left > 0)) {
@@ -739,7 +771,9 @@ export class Game {
 
   showDebug() {
     const items = Object.entries(this.data.drops.pickups);
-    const pick = this.debugPick ??= { item: 0, unit: 0 };
+    const pick = this.debugPick ??= { item: 0, unit: 0, event: 0 };
+    const events = Object.entries(INTERMISSIONS).filter(([, ev]) => !ev.wavesOnly);
+    pick.event %= events.length;
     const toggle = (label, get, set) => ({ render: () => pickerHtml(label, get() ? 'On' : 'Off'), onAdjust: () => set(!get()), onSelect: () => set(!get()) });
     const p = this.party;
     const options = [
@@ -754,6 +788,11 @@ export class Game {
           this.drops.spawn(id, p.x + Math.cos(a) * 4, p.y + Math.sin(a) * 4, 0);
           this.hud.toast(`Spawned ${items[pick.item][1].name}`);
         },
+      },
+      {
+        render: () => pickerHtml('Run event', events[pick.event][1].name, 'A runs this between-waves event here, now'),
+        onAdjust: dir => { pick.event = (pick.event + dir + events.length) % events.length; },
+        onSelect: () => { const [id, ev] = events[pick.event]; this.resume(); ev.run({ g: this, mode: this.mode }, { event: id }); },
       },
       {
         render: () => pickerHtml('Recruit unit', UNITS[pick.unit].name, 'A recruits it, or levels it up if already in the party'),
@@ -779,6 +818,7 @@ export class Game {
 
   teardown() {
     this.drops?.dispose();
+    this.fixtures?.clear();
     this.runGold = null;
     this.party = null;
     this.scene = new THREE.Scene();
@@ -870,6 +910,7 @@ export class Game {
 
   showSummary(title, lines) {
     this.state = 'gameover';
+    this.fixtures.clear();
     const n = v => (v < 0 ? '−' : '+') + Math.abs(Math.floor(v));
     const body = `<div class="gold-summary">${lines.map(([label, v]) => `<div><span>${esc(label)}</span><b>${n(v)}</b></div>`).join('')}
       <div class="total"><span>Gold kept</span><b class="gold-text">+${this.goldBanked}</b></div><p class="opt-desc">${this.save.gold} gold to spend in the shop</p></div>${this.runStats()}`;

@@ -164,7 +164,7 @@ The existing mode, moved out of `game.js`/`enemies.js`. Added: timed `events`
 (`{ atSecond, announce, spawn: [{ enemy, count }] }`) for boss arrivals and ambushes. Enemy type
 transitions already work through each spawn's `fromSecond`/`toSecond` window.
 
-### Waves (done, merchant planned)
+### Waves (done)
 `js/modes/waves.js`. Each wave is a list of steps; a step sends its enemies (just off screen,
 queued if the enemy cap is reached), and the next step starts when enough of them are dead: all
 by default, or `next: { killed: n }`. A wave ends when every enemy it sent is dead. Then an
@@ -193,15 +193,21 @@ that stays in the pause menu as "Begin wave N" (the HUD says so). Clearing the l
 ```
 
 A wave's `intermission` names an event, `false` skips it, and leaving it out picks from the
-weighted pool. `data/levels/waves.json` ("Wave Trial") is a four-wave test level on the
+weighted pool (events that can't do anything right now, such as an Arms Dealer with nothing
+Ballistic to sell, are left out).
+
+The events live in `js/intermissions.js`; `docs/content-schema.md` lists them with their settings.
+Several place a **fixture**, an object or NPC the party walks into to use. Fixtures live in
+`g.fixtures`, outside the mode, so other modes (and the debug menu) can place them too. Until the
+party has touched a fixture, it holds off the ready prompt; most leave when the next wave begins.
+The Arms Dealer spends run gold. Other currencies (banked gold, boss tokens) wait for a merchant
+that needs them. `data/levels/waves.json` ("Wave Trial") is a four-wave test level on the
 Proving Grounds map; its wave 2 is the example above.
 
 Still to build:
-- **Merchant** intermission (needs NPCs and an in-run shop). A merchant's stock lists items with
-  a price and a currency: `runGold` (this run's gold; spending it lowers what you bank), `gold`
-  (banked gold, for rare permanent items or unlocks), or a named run currency a mode awards
-  (`bossTokens`). The run keeps a `currencies` map, so new ones need no engine change; the HUD
-  shows the ones the mode uses.
+- Other currencies for merchants: `gold` (banked gold, for rare permanent items or unlocks) or a
+  named run currency a mode awards (`bossTokens`). The run would keep a `currencies` map, so new
+  ones need no engine change; the HUD would show the ones the mode uses.
 - A pointer to stragglers when a fight drags (the drop arrows already do this for items).
 
 ### Dungeon crawl (planned)
@@ -272,7 +278,8 @@ extra units in behind.
 - TileMap built from a grid (any source), `wrap` support, tile markers.
 - Tile kinds (floor / wall / void) with colors, and void from transparent pixels.
 - `js/rooms.js`: room parsing, orientations, exact connector fit, stitching and gap fill.
-- Waves mode with kill-triggered steps, intermission events (loot pile, ambush, rest), the ready
+- Waves mode with kill-triggered steps, intermission events (loot pile, ambush, rest, plus the
+  sheet's Arms Dealer, Necronomicon, Time Bomb, Crystal Ball, Midas' Rain and Wormhole), the ready
   prompt, a Victory finish, and fastest-clear records; party size capped at 20.
 - Seeded run RNG (`js/rng.js`): `g.seed`, `g.rng`, and `subRng(seed, label)` for separate
   streams (map generation, wave rolls).
@@ -281,5 +288,5 @@ extra units in behind.
   past the base cap were invisible.
 
 ## Open questions
-None right now. Next decisions will come with the merchant/NPC system, the room set format, and
+None right now. Next decisions will come with more currencies, the room set format, and
 the dungeon crawl mode.

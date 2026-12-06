@@ -49,8 +49,25 @@ in `docs/maps-and-modes.md`.
   **Waves** (`waves`): `waves` (each `{ announce, description, steps, intermission }`; a step is
   `{ spawn: [{ enemy, count }], next: { killed: n }, announce }` and the next step starts once
   `killed` of its enemies are dead, all by default), `intermissions` (weighted pool of
-  `lootPile` `{ coins, coinValue, items }`, `ambush` `{ spawn, announce }`, `rest`),
+  `{ event, weight, ...settings }`; the events and their settings are below),
   `enemyHpGrowthPerWave`, `maxEnemies`, `spawnPerSecond`. Records the fastest clear.
+- Intermission events (`js/intermissions.js`; every setting is optional):
+  - `rest`: nothing happens.
+  - `lootPile` `{ coins, coinValue, items }`.
+  - `ambush` `{ spawn, announce }`: a fight to clear before the next wave.
+  - `armsDealer` `{ stock, prices: { recruit, level, capstone }, line }`: sells Ballistic units
+    and levels for run gold.
+  - `necronomicon`: offers an Occult unit or level. With none to offer, it gives 3 levels to an
+    Occult party and drops a random unit to 1 HP otherwise.
+  - `timeBomb` `{ seconds, damage }`: a Demolitionist disarms it for a Demolitionist unit or level
+    (3 levels if none). Otherwise it explodes for `damage` × max HP, never lethal.
+  - `crystalBall` `{ xpGain }`: with an Arcane unit, extra XP for the next wave.
+  - `midasRain` `{ coins, seconds, coinValue }`: coins fall all over the screen.
+  - `wormhole`: offers any Interdimensional unit, or sends one home for its level + 2 levels.
+
+  Objects these events place are walked into to use. Each can wait for the party: the ready
+  prompt holds off until they are used, and a time bomb holds it until it is disarmed or explodes.
+  Pause → Debug → Run event triggers any of them.
 - `rules`: run options such as `maxPartySize` (at most 20), `units.only`/`exclude`, `startTags.only`/`exclude`,
   `partyMods`, `enemy.hp`, `shopUpgrades: false`. The full list is in `js/rules.js` and
   `docs/maps-and-modes.md`. `game.json` can hold a `rules` block that applies to every level.

@@ -1,14 +1,15 @@
 // Waves: a fixed list of waves. Each wave is "kill everything": it ends when every enemy it sent
 // is dead. A wave is split into steps; a step sends its enemies, and the next step starts once
 // enough of them are dead (all of them by default, or `next: { killed: n }`). Between waves an
-// intermission event runs (loot, an ambush, a breather), then a menu prompt starts the next wave
+// intermission event runs (js/intermissions.js: loot, an ambush, a merchant...), then a menu prompt starts the next wave
 // whenever the player is ready (it opens by itself once nothing is left to pick up, and stays
 // in the pause menu). Clearing the last wave wins the run. Config is the level's `mode` block;
 // see docs/content-schema.md.
 import { formatTime, esc } from '../ui.js';
+import { INTERMISSIONS } from '../intermissions.js';
 
 const SPAWN_PER_SECOND = 25; // default rate a step's enemies enter at (they queue past maxEnemies)
-const EVENTS = ['lootPile', 'ambush', 'rest'];
+const EVENTS = Object.keys(INTERMISSIONS);
 
 export class WavesMode {
   static id = 'waves';
@@ -33,7 +34,7 @@ export class WavesMode {
     });
     for (const e of cfg.intermissions ?? []) {
       if (!EVENTS.includes(e.event)) out.push(`${where}: unknown intermission event "${e.event}" (one of ${EVENTS.join(', ')}).`);
-      if (e.event === 'ambush') spawns(e.spawn, 'ambush');
+      out.push(...(INTERMISSIONS[e.event]?.check?.(e, data, where) ?? []));
     }
     return out;
   }
@@ -73,6 +74,8 @@ export class WavesMode {
     const w = this.waves[this.wave];
     this.wave++;
     this.g.hud.toast(w.announce ?? `Wave ${this.wave} Begins!`);
+    this.g.fixtures.waveStarted();
+    for (const b of this.g.partyBuffs) if (b.wave) b.pending = false; // next-wave buffs kick in
     this.fight(w.steps);
   }
 
@@ -118,6 +121,7 @@ export class WavesMode {
     const g = this.g;
     this.steps = [];
     if (this.phase === 'fight' && this.inAmbush) { this.inAmbush = false; this.becomeReady(); return; }
+    g.partyBuffs = g.partyBuffs.filter(b => !b.wave || b.pending); // this wave's buffs end
     if (this.wave >= this.waves.length) {
       this.phase = 'done';
       g.offerExit({ endlessAllowed: false, title: 'Victory!' });
@@ -148,33 +152,23 @@ export class WavesMode {
     let ev = null;
     if (typeof w.intermission === 'string') ev = (this.cfg.intermissions ?? []).find(e => e.event === w.intermission) ?? { event: w.intermission };
     else if (w.intermission !== false) {
-      const pool = (this.cfg.intermissions ?? []).map(e => ({ ...e, w: e.weight ?? 1 }));
+      const pool = (this.cfg.intermissions ?? []).filter(e => INTERMISSIONS[e.event]?.available?.(g, e) ?? true).map(e => ({ ...e, w: e.weight ?? 1 }));
       [ev] = g.weightedPick(pool, 1);
     }
     g.hud.toast(`Wave ${this.wave} cleared!`);
-    switch (ev?.event) {
-      case 'lootPile': this.lootPile(ev); break;
-      case 'ambush':
-        g.hud.toast(ev.announce ?? 'Ambush!');
-        this.inAmbush = true;
-        this.fight([{ spawn: ev.spawn ?? [] }]);
-        return;
-      default: break; // 'rest' or nothing: a breather
-    }
+    if (ev && INTERMISSIONS[ev.event].run({ g, mode: this }, ev)) return; // it started a fight
     this.becomeReady();
   }
 
-  /** Scatters gold and items around the party. */
-  lootPile(ev) {
-    const g = this.g, p = g.party;
-    const ring = i => { const a = g.rng() * Math.PI * 2, r = 2 + g.rng() * 2.5; return [p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, i]; };
-    for (let i = 0; i < (ev.coins ?? 8); i++) { const [x, y] = ring(i); if (!g.map.isSolidAt(x, y)) g.coins.drop(x, y, ev.coinValue ?? 3); }
-    const items = g.data.drops.table.filter(t => t.pickup);
-    for (let i = 0; i < (ev.items ?? 1) && items.length; i++) {
-      const [x, y] = ring(i), t = items[Math.floor(g.rng() * items.length)];
-      if (!g.map.isSolidAt(x, y)) g.drops.spawn(t.pickup, x, y);
-    }
+  /** An ambush intermission: a fight that has to be cleared before the next wave. */
+  ambush(ev) {
+    this.g.hud.toast(ev.announce ?? 'Ambush!');
+    this.inAmbush = true;
+    this.fight([{ spawn: ev.spawn ?? [] }]);
   }
+
+  /** An event's buff for the next wave only (the Crystal Ball). */
+  queueWaveBuff(buff) { this.g.addPartyBuff({ ...buff, duration: Infinity, wave: true, pending: true }); }
 
   becomeReady() {
     this.phase = 'ready';
@@ -197,7 +191,7 @@ export class WavesMode {
     // The ready prompt opens by itself once nothing is left on the floor to pick up.
     if (this.phase === 'ready' && !this.promptShown) {
       const g = this.g;
-      if (!g.gems.list.length && !g.coins.list.length && !g.drops.list.length) {
+      if (!g.gems.list.length && !g.coins.list.length && !g.drops.list.length && !g.fixtures.holdsReady()) {
         this.promptShown = true;
         g.showPrompt({
           title: `Wave ${this.wave} cleared`,

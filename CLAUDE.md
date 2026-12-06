@@ -33,6 +33,7 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
   attaching and stitching for generated maps), `party` (units, HP, levels, buffs, formation), `tags` (synergy tiers -> `mods`),
   `units/` (one file per unit, plus `kit` model helpers and `common` shared attacks), `combat`
   (targeting, damage pipeline, DoTs/chill/chains/blasts/zones/projectiles, heals and buffs),
+  `intermissions` (between-wave events and the fixtures the party walks into to use them),
   `enemies`, `person` (base body model), `pickups` (XP gems, gold coins and item drops), `shop` (permanent upgrades), `formation` (layouts, saved formations, unit offsets) and
   `formationEditor` (the spot-picking editor screen), `map`, `spatial`,
   `fx`, `ui`, `input`, `save`, `settings`, `color` (OKHSL/OKHSV).
