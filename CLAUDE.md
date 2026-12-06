@@ -15,7 +15,8 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 - Targets PC + controller first (Xbox layout), also mouse/keyboard and mobile touch
   (drag anywhere for a virtual joystick). Menus: up/down moves, A confirms, B backs out;
   left/right only adjusts a value, never moves between items.
-- Saved progress (localStorage, versioned save object, references content by stable ID)
+- Saved progress (localStorage, versioned save object, references content by stable ID): gold,
+  shop upgrade ranks, run records and settings
 
 ## Architecture
 - Plain JavaScript ES modules + HTML. No framework, no bundler, no build step.
@@ -27,7 +28,7 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
   and validation, `party` (units, HP, levels, buffs, formation), `tags` (synergy tiers -> `mods`),
   `units/` (one file per unit, plus `kit` model helpers and `common` shared attacks), `combat`
   (targeting, damage pipeline, DoTs/chill/chains/blasts/zones/projectiles, heals and buffs),
-  `enemies`, `person` (base body model), `pickups` (XP gems and item drops), `map`, `spatial`,
+  `enemies`, `person` (base body model), `pickups` (XP gems, gold coins and item drops), `shop` (permanent upgrades), `map`, `spatial`,
   `fx`, `ui`, `input`, `save`, `settings`, `color` (OKHSL/OKHSV).
 - Debug menu: pause, then enter the Konami code (see `docs/content-schema.md`). `window.game` is exposed for console poking.
 - Player settings (text size, zoom, camera tilt/rotation, screen filter) live in `js/settings.js` and the save.
@@ -55,7 +56,7 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 - Every hit carries `src = { unit }` so kills and effects know which unit caused them.
 
 ## Settled design decisions
-- Party of up to 7 units steered together; each unit has its own HP; the run ends when all fall.
+- Party of up to 7 units (10 with Party Size upgrades) steered together; each unit has its own HP; the run ends when all fall.
   Dead units stay dead (except Guardian Angel revives) but can be recruited again.
 - Picking a unit you already have levels it up (max 5). A full party is offered only level-ups;
   ground-drop items fill choices units can't. The formation faces the move direction, first unit leading. Runs start by picking a tag; you get a random unit with it.
@@ -64,7 +65,8 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 - Ballistic units: attack speed sets the shot interval; magazine and reload are per unit.
 - HP and damage are fractional. All bonuses stack additively:
   `base × (1 + percents) ÷ (1 + attack speed)`.
-- Defense/armor is flat with a minimum of 1 damage for hits above 1.
+- Unit defense is flat and can lower a hit to 0.5 at most. Enemy armor is flat with a minimum of 1 damage for hits above 1.
+- Gold is kept after every run (win, loss or quit) and spent in the shop; refunds return the full price.
 - Attack Speed divides cooldowns.
 - Buffs and statuses refresh on reapply by default (`onReapply` can say extend or stack).
 - Maps have interior walls; enemies pathfind with a flow field.

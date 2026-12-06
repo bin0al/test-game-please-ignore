@@ -11,7 +11,8 @@ warnings (a note in the corner says how many).
 | `js/tags.js` | Tag names, descriptions, tier texts, and what each tier does (`computeMods`) |
 | `data/game.json` | Level-up choices, rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), pickup range, XP curve, XP gems, touch steering, camera |
 | `data/palette.json` | Named colors in okhsl `[hue°, saturation, lightness]` |
-| `data/enemies.json` | Enemy types, including `dropChance` (0–1) and `boss` (shrugs off paralysis and instant kills) |
+| `data/enemies.json` | Enemy types, including `dropChance` (0–1, items), `goldChance` (0–1) and `gold` (coin value), and `boss` (shrugs off paralysis and instant kills) |
+| `data/shop.json` | Permanent upgrades: price per rank, bonus per rank |
 | `data/drops.json` | Item drops: the drop table and what each pickup does |
 | `data/levels/<id>.json` | Map image, color legend, tile types, spawn timeline |
 | `data/maps/<id>.png` | One pixel per tile, read through the level's legend |
@@ -22,8 +23,10 @@ warnings (a note in the corner says how many).
 - Every bonus of one kind is added up before it is applied: two +10% damage bonuses make +20%.
   A unit's damage is `base × (1 + level bonus + buffs + synergies)`; cooldowns are divided by
   `(1 + attack speed)`.
-- Defense and armor are flat: subtracted from each hit, but a hit above 1 damage always deals at
-  least 1. Hits of 1 or less, and damage over time, ignore armor.
+- Enemy armor is flat: subtracted from each hit, but a hit above 1 damage always deals at least 1.
+  Hits of 1 or less, and damage over time, ignore armor.
+- Unit defense (the unit's own plus the Defense upgrade) is flat too, but can lower a hit only to
+  0.5; hits of 0.5 or less are untouched.
 - Each unit level past 1 adds +30% damage (and +30% to heals and buff sizes) and +20% max HP.
   Units cap at level 5. The party caps at 7 units.
 
@@ -80,6 +83,22 @@ When an enemy dies it rolls its `dropChance`. On success, one entry of `table` i
 `durationSeconds`; picking up the same buff again adds its time), `collectAll` (pulls every gem and drop on the map to the party, except other `collectAll` drops).
 Drops are pulled in by the same pickup range as XP.
 
+## Shop (`shop.json`)
+
+Each upgrade has a stable `id` (the save stores ranks by id), `name`, `description`, `costs` (one
+price per rank, so its length is the number of ranks), `perRank` (the bonus each rank adds) and
+`format` (`percent`, `flat` with an optional `unit`, `count`, or `unlock`). What each id does is in
+code: stat upgrades are folded into the party's mods in `js/shop.js` (`applyShopMods`); the rest
+are read where they apply (gold, drops, rerolls, banishes, party size, enemies). Selling a rank
+back returns its full price.
+
+## Gold
+
+When an enemy dies it rolls `goldChance`; on success it drops a coin worth `gold`. Enemy Strength
+multiplies the chance (past 100% the extra adds to the coin), Gold Gain multiplies what's picked
+up. Coins are pulled in by the pickup range and by Black Holes. Level-up "Pile of Gold" fillers are
+worth 15 + 2 × the level reached (`GOLD_OFFER` in `js/game.js`).
+
 ## XP gems (`game.json` → `gems`)
 
 Gems merge when they lie within `mergeRadius`. Their color runs from `smallColor` (value 1) to
@@ -99,5 +118,5 @@ Smaller values reverse faster; larger values give more room for slow, partial-sp
 Hidden: on the pause screen, enter up up down down left right left right B A Start (d-pad and
 B/A/Start on a controller; arrow keys, B, A and Enter or Esc on a keyboard). A Debug entry then
 appears in the pause menu (remembered in the save until hidden again). It has god mode, infinite
-rerolls, instant level-up, item spawning, recruiting any unit, defeating a unit, clearing enemies
-and skipping time. Mobile has no way in yet.
+rerolls, instant level-up, item spawning, recruiting any unit, defeating a unit, clearing enemies,
++500 gold and skipping time. Mobile has no way in yet.

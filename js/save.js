@@ -1,8 +1,9 @@
 // Versioned save in localStorage. Content is referenced only by stable string IDs.
 const KEY = 'test-game-please-ignore.save';
-const VERSION = 2;
+const VERSION = 3;
 
-const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, levels: {}, startTags: {}, settings: {} });
+// gold: unspent gold. shop: upgrade id -> rank bought. runSetup: last tag favor/banish picks.
+const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, totalGold: 0, gold: 0, shop: {}, runSetup: {}, levels: {}, startTags: {}, settings: {} });
 
 export function loadSave() {
   try {
@@ -17,12 +18,22 @@ export function loadSave() {
 function migrate(save) {
   // Add a step here whenever VERSION increases.
   if (save.version === 1) { delete save.characters; save.startTags = {}; save.version = 2; } // characters became starting tags
+  if (save.version === 2) save.version = 3; // gold and shop added (filled in from fresh())
   if (save.version !== VERSION) return fresh();
   return { ...fresh(), ...save };
 }
 
 export function writeSave(save) {
   try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* storage full or blocked */ }
+}
+
+/** Banks gold earned in a run (kept whether the run was won, lost or quit). */
+export function addGold(save, amount) {
+  amount = Math.floor(amount);
+  if (amount <= 0) return;
+  save.gold += amount;
+  save.totalGold += amount;
+  writeSave(save);
 }
 
 /** Records a finished run and returns the updated save. */

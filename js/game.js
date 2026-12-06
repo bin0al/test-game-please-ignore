@@ -1,20 +1,24 @@
-// Game state machine (title, playing, levelup, paused, gameover) and per-run orchestration.
+// Game state machine (title menus, playing, levelup, paused, gameover) and per-run orchestration.
 import * as THREE from 'three';
 import { TileMap } from './map.js';
-import { Party, MAX_PARTY, MAX_LEVEL } from './party.js';
+import { Party, MAX_LEVEL } from './party.js';
 import { UNITS } from './units/index.js';
 import { TAGS, TAG_BY_ID, TIER_COUNTS } from './tags.js';
 import { Combat } from './combat.js';
 import { Enemies } from './enemies.js';
-import { Gems, Drops, describePickup } from './pickups.js';
+import { Gems, Coins, Drops, describePickup } from './pickups.js';
 import { Fx } from './fx.js';
 import { Menu, Hud, formatTime, esc, pickerHtml } from './ui.js';
-import { loadSave, recordRun, writeSave } from './save.js';
+import { loadSave, recordRun, writeSave, addGold } from './save.js';
+import { shopBonus, rank, nextCost, spent, buy, refund, refundAll, formatBonus } from './shop.js';
 import { SETTINGS, defaultSettings, stepSetting, applySettings } from './settings.js';
 
 // Up up down down left right left right B A start, on the pause screen, unlocks the debug menu.
 const KONAMI = ['up', 'up', 'down', 'down', 'left', 'right', 'left', 'right', 'b', 'a', 'start'];
 const LEVELUP_INPUT_DELAY = 0.35; // seconds the level-up menu ignores input after popping up
+const FAVOR_WEIGHT = 2;           // Tag Favor: favored units are this many times as likely to be offered
+// "Pile of Gold" level-up filler: base + perLevel × the level reached (before Gold Gain).
+const GOLD_OFFER = { base: 15, perLevel: 2 };
 
 export class Game {
   constructor(data, renderer, input, dom) {
@@ -25,6 +29,7 @@ export class Game {
     this.hud = new Hud(dom.hud);
     this.save = loadSave();
     this.save.settings = { ...defaultSettings(data), ...this.save.settings };
+    this.shopBonus = shopBonus(this.save, data);
     this.rng = Math.random;
     this.state = 'title';
     this.godMode = false;
@@ -39,12 +44,12 @@ export class Game {
     applySettings(this);
     addEventListener('resize', () => this.resize());
     // Pause when the window loses focus or the controller drops out.
-    const autoPause = () => { if (this.state === 'playing') this.pause(); };
+    const autoPause = () => { if (this.state === 'playing') this.pause(); this.bankGold(); };
     addEventListener('blur', autoPause);
     addEventListener('gamepaddisconnected', autoPause);
     document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });
     this.hud.show(false);
-    this.showTitle();
+    this.showMainMenu();
   }
 
   /** camera.viewHeight applies to the shorter screen side, so portrait phones see as much as desktops. */
@@ -68,7 +73,8 @@ export class Game {
 
   // ---------- Runs ----------
 
-  async startRun(startTag) {
+  /** setup: { favor, banish } tag ids from the run-setup screen (Tag Favor / Tag Banish upgrades). */
+  async startRun(startTag, setup = {}) {
     if (this.state === 'loading') return;
     this.state = 'loading';
     this.menu.hide();
@@ -81,6 +87,13 @@ export class Game {
     this.scene.add(sun);
 
     this.startTag = startTag;
+    this.runSetup = setup;
+    this.shopBonus = shopBonus(this.save, this.data);
+    this.favoredTag = rank(this.save, 'tagFavor') ? setup.favor ?? null : null;
+    this.bannedTag = rank(this.save, 'tagBanish') && setup.banish !== startTag ? setup.banish ?? null : null;
+    this.banished = new Set();
+    this.banishesLeft = this.shopBonus.banishes;
+    this.runGold = 0; this.goldBanked = 0;
     this.map = this.mapCache ??= await TileMap.load(this.data.level, this.data);
     this.map.flowFrom = -1;
     this.map.buildMeshes(this.scene);
@@ -91,13 +104,16 @@ export class Game {
     this.party = new Party(this);
     this.enemies = new Enemies(this);
     this.gems = new Gems(this);
+    this.coins = new Coins(this);
     this.drops = new Drops(this);
     this.xpToNext = this.xpForLevel(1);
     this.pendingLevelUps = 0;
     this.rerollsUsed = 0;
     this.endless = false;
     this.survived = false;
-    const options = UNITS.filter(u => u.tags.includes(startTag));
+    // The starting unit avoids the banished tag when the starting tag allows it.
+    let options = UNITS.filter(u => u.tags.includes(startTag));
+    if (options.some(u => !u.tags.includes(this.bannedTag))) options = options.filter(u => !u.tags.includes(this.bannedTag));
     const first = options[Math.floor(this.rng() * options.length)];
     this.party.recruit(first);
     this.state = 'playing';
@@ -115,7 +131,7 @@ export class Game {
     const r = this.data.game.levelUpRerolls;
     if (this.debugRerolls) return Infinity;
     if (!r) return 0;
-    return r.unlimited ? Infinity : Math.max(0, r.perRun - this.rerollsUsed);
+    return r.unlimited ? Infinity : Math.max(0, r.perRun + this.shopBonus.rerolls - this.rerollsUsed);
   }
 
   tagName(id) { return TAG_BY_ID[id]?.name ?? id; }
@@ -130,6 +146,15 @@ export class Game {
   }
   partyBuffTotal(stat) { let v = 0; for (const b of this.partyBuffs) if (b.stat === stat) v += b.value; return v; }
 
+  /** Gold picked up this run (Gold Gain applies). Banked into the save when the run ends or is left. */
+  gainGold(v) { this.runGold += v * (1 + this.shopBonus.goldGain); }
+
+  bankGold() {
+    if (!this.party || this.runGold == null) return;
+    const amount = Math.floor(this.runGold) - this.goldBanked;
+    if (amount > 0) { addGold(this.save, amount); this.goldBanked += amount; }
+  }
+
   gainXp(v) {
     this.xp += v * (1 + this.party.mods.xpGain);
     while (this.xp >= this.xpToNext) {
@@ -143,7 +168,8 @@ export class Game {
   onEnemyKilled(e, src) {
     this.kills++;
     if (src?.unit?.stats) src.unit.stats.kills++;
-    this.gems.drop(e.x, e.y, e.xp);
+    this.gems.drop(e.x, e.y, e.xp * (1 + this.shopBonus.enemyStrength)); // Enemy Strength raises rewards
+    this.coins.onEnemyKilled(e);
     this.drops.onEnemyKilled(e);
     for (const u of this.party.units) u.def.onEnemyKilled?.(u, e, this.combat);
   }
@@ -164,6 +190,7 @@ export class Game {
     if (this.state !== 'playing') return;
     this.combat.update(dt);
     this.gems.update(dt);
+    this.coins.update(dt);
     this.drops.update(dt);
     this.fx.update(dt);
 
@@ -178,6 +205,7 @@ export class Game {
       this.camera.lookAt(this.party.x, 0, this.party.y);
       this.enemies.render();
       this.gems.render();
+      this.coins.render();
       this.drops.render();
       this.combat.render();
       this.party.render();
@@ -210,19 +238,87 @@ export class Game {
     }).join('')}</ol>`;
   }
 
-  showTitle() {
+  showMainMenu() {
     this.state = 'title';
     this.hud.show(false);
     const best = this.save.levels[this.data.level.id]?.bestSeconds ?? 0;
     this.menu.show({
       title: 'Test Game Please Ignore',
-      subtitle: `${esc(this.data.level.name)} · survive ${formatTime(this.data.level.durationSeconds)}${best ? ` · best ${formatTime(best)}` : ''}<br>Choose a tag. You start with a random unit that has it.`,
+      subtitle: `${esc(this.data.level.name)} · survive ${formatTime(this.data.level.durationSeconds)}${best ? ` · best ${formatTime(best)}` : ''}<br><span class="gold-text">${this.save.gold} gold</span>`,
       className: 'title',
+      options: [
+        { html: '<div class="opt-title">Start Game</div><div class="opt-desc">Choose a starting tag</div>', onSelect: () => this.showTagSelect() },
+        { html: '<div class="opt-title">Shop</div><div class="opt-desc">Permanent upgrades, bought with gold</div>', onSelect: () => this.showShop(() => this.showMainMenu()) },
+        { html: '<div class="opt-title">Settings</div><div class="opt-desc">Text size, camera and screen filters</div>', onSelect: () => this.showSettings(() => this.showMainMenu()) },
+      ],
+    });
+  }
+
+  showTagSelect() {
+    this.state = 'title';
+    this.menu.show({
+      title: 'Choose a tag',
+      subtitle: 'You start with a random unit that has it.',
+      className: 'title',
+      onBack: () => this.showMainMenu(),
       options: TAGS.map(t => ({
         html: `<div class="opt-head"><span class="opt-title">${esc(t.name)}</span><span class="opt-sub">${UNITS.filter(u => u.tags.includes(t.id)).length} units</span></div>
                <div class="opt-flavor">${esc(t.description)}</div>${this.tierList(t)}`,
-        onSelect: () => this.startRun(t.id),
-      })).concat([{ html: '<div class="opt-title">Settings</div><div class="opt-desc">Text size, camera and screen filters</div>', onSelect: () => this.showSettings(() => this.showTitle()) }]),
+        onSelect: () => (rank(this.save, 'tagFavor') || rank(this.save, 'tagBanish') ? this.showRunSetup(t.id) : this.startRun(t.id)),
+      })),
+    });
+  }
+
+  /** Tag Favor / Tag Banish picks, made before the run starts (remembered for next time). */
+  showRunSetup(startTag) {
+    const setup = this.save.runSetup;
+    if (setup.banish === startTag) setup.banish = null;
+    const pickTag = (key, label, note, allowed) => {
+      const ids = () => [null, ...TAGS.map(t => t.id).filter(allowed)];
+      return {
+        render: () => pickerHtml(label, setup[key] ? this.tagName(setup[key]) : 'None', setup[key] ? TAG_BY_ID[setup[key]].description : note),
+        onAdjust: dir => {
+          const list = ids(), i = Math.max(0, list.indexOf(setup[key] ?? null));
+          setup[key] = list[(i + dir + list.length) % list.length];
+          writeSave(this.save);
+        },
+      };
+    };
+    const options = [];
+    if (rank(this.save, 'tagFavor')) options.push(pickTag('favor', 'Favor a tag', 'Its units are offered twice as often.', id => id !== setup.banish));
+    if (rank(this.save, 'tagBanish')) options.push(pickTag('banish', 'Banish a tag', `Its units won't be offered. Can't be your starting tag.`, id => id !== startTag && id !== setup.favor));
+    options.push(
+      { html: '<div class="opt-title">Start run</div>', onSelect: () => this.startRun(startTag, { favor: setup.favor ?? null, banish: setup.banish ?? null }) },
+      { html: '<div class="opt-title">Back</div>', onSelect: () => this.showTagSelect() },
+    );
+    this.menu.show({ title: 'Run setup', subtitle: `Starting tag: ${esc(this.tagName(startTag))}`, options, onBack: () => this.showTagSelect(), className: 'settings' });
+  }
+
+  /** The upgrade shop: A or → buys the next rank, ← sells one back for its full price. */
+  showShop(back, keepIndex = false) {
+    const save = this.save, ups = this.data.shop.upgrades;
+    const refresh = () => { this.shopBonus = shopBonus(save, this.data); this.showShop(back, true); };
+    const options = ups.map(u => {
+      const r = rank(save, u.id), max = u.costs.length, cost = nextCost(save, u);
+      const status = cost == null ? '<span class="shop-max">Maxed</span>'
+        : `Next: ${formatBonus(u, r + 1)} for <span class="${save.gold >= cost ? 'gold-text' : 'shop-poor'}">${cost} gold</span>`;
+      return {
+        html: `<div class="opt-head"><span class="opt-title">${esc(u.name)}</span><span class="picker"><i data-adj="-1">◀</i><b>${r}/${max}</b><i data-adj="1">▶</i></span></div>
+               <div class="opt-desc">${esc(u.description)}</div>
+               <div class="opt-desc shop-line">${r && u.format !== 'unlock' ? `Now ${formatBonus(u, r)} · ` : ''}${status}</div>`,
+        onAdjust: dir => { if (dir > 0 ? buy(save, u) : refund(save, u)) refresh(); },
+        onSelect: () => { if (buy(save, u)) refresh(); },
+      };
+    });
+    const total = ups.reduce((a, u) => a + spent(save, u), 0);
+    options.push(
+      { html: `<div class="opt-title">Refund all</div><div class="opt-desc">${total ? `Get back all ${total} gold spent` : 'Nothing bought yet'}</div>`, onSelect: () => { if (total) { refundAll(save, this.data); refresh(); } } },
+      { html: '<div class="opt-title">Back</div>', onSelect: back },
+    );
+    this.menu.show({
+      title: 'Shop',
+      subtitle: `<span class="gold-text">${save.gold} gold</span> · A or → buys a rank · ← sells one back for its full price`,
+      options, onBack: back, className: 'settings shop', keepIndex,
     });
   }
 
@@ -240,31 +336,54 @@ export class Game {
     return list;
   }
 
-  /** Units first; ground items (the drop pickups) only fill slots no unit can. */
-  offers(n) {
+  /** Picks up to n entries from a { w } weighted pool, without repeats. */
+  weightedPick(pool, n) {
+    pool = [...pool];
+    const out = [];
+    while (out.length < n && pool.length) {
+      let r = this.rng() * pool.reduce((a, o) => a + o.w, 0), i = 0;
+      while (i < pool.length - 1 && (r -= pool[i].w) >= 0) i++;
+      out.push(pool.splice(i, 1)[0]);
+    }
+    return out;
+  }
+
+  goldOfferAmount() { return GOLD_OFFER.base + GOLD_OFFER.perLevel * this.level; }
+
+  /**
+   * Units first (banished units and the banished tag left out, the favored tag weighted up);
+   * ground items and a pile of gold only fill slots no unit can. `skip`: offer keys already shown.
+   */
+  offers(n, skip = new Set()) {
     const party = this.party, pool = [];
-    if (!party.full) for (const def of UNITS) if (!party.has(def.id)) pool.push({ type: 'recruit', def });
-    for (const u of party.units) if (u.level < MAX_LEVEL) pool.push({ type: 'level', unit: u });
-    const offers = this.shuffle(pool).slice(0, n);
+    const w = def => (this.favoredTag && def.tags.includes(this.favoredTag) ? FAVOR_WEIGHT : 1);
+    const ok = def => !this.banished.has(def.id) && !skip.has(def.id);
+    if (!party.full) for (const def of UNITS) if (!party.has(def.id) && ok(def) && !def.tags.includes(this.bannedTag)) pool.push({ type: 'recruit', def, key: def.id, w: w(def) });
+    for (const u of party.units) if (u.level < MAX_LEVEL && ok(u.def)) pool.push({ type: 'level', unit: u, def: u.def, key: u.def.id, w: w(u.def) });
+    const offers = this.weightedPick(pool, n);
     if (offers.length < n) {
-      const items = this.shuffle(Object.entries(this.data.drops.pickups).map(([id, def]) => ({ type: 'item', id, def })));
-      offers.push(...items.slice(0, n - offers.length));
+      const filler = Object.entries(this.data.drops.pickups).map(([id, def]) => ({ type: 'item', id, def, key: id }));
+      filler.push({ type: 'gold', key: 'gold' });
+      offers.push(...this.shuffle(filler.filter(o => !skip.has(o.key))).slice(0, n - offers.length));
     }
     return offers;
   }
 
-  openLevelUp(rerolled = false) {
+  levelUpChoices() { return this.data.game.levelUpChoices + this.party.mods.extraChoices; }
+
+  /** how: 'new' (a fresh level-up), 'reroll' (new offers, same level-up) or 'keep' (after a banish). */
+  openLevelUp(how = 'new') {
     this.state = 'levelup';
     // Occult: the first reroll of each level-up is free (not banked).
-    if (!rerolled) this.freeRerolls = this.party.mods.freeRerollPerLevelUp;
-    const choices = this.data.game.levelUpChoices + this.party.mods.extraChoices;
-    const offers = this.offers(choices);
+    if (how === 'new') this.freeRerolls = this.party.mods.freeRerollPerLevelUp;
+    if (how !== 'keep') this.currentOffers = this.offers(this.levelUpChoices());
+    const offers = this.currentOffers, party = this.party;
     const options = offers.map(o => {
       if (o.type === 'recruit') return {
-        html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub new">Recruit${this.party.units.length + 1 === MAX_PARTY ? ' · fills the party' : ''}</span></div>
+        html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub new">Recruit${party.units.length + 1 === party.maxSize ? ' · fills the party' : ''}</span></div>
                <div class="opt-desc">${esc(o.def.ability)}</div><div class="opt-flavor">${esc(o.def.description)}</div>${this.unitTags(o.def, true)}`,
         onSelect: () => {
-          this.party.recruit(o.def);
+          party.recruit(o.def);
           this.finishLevelUp();
         },
         aside: this.tagSummary(o.def),
@@ -273,24 +392,60 @@ export class Game {
         html: `<div class="opt-head"><span class="opt-title">${esc(o.unit.name)}</span><span class="opt-sub">Lv ${o.unit.level} → ${o.unit.level + 1}</span></div>
                <div class="opt-desc">${esc(o.unit.def.ability)}</div><div class="opt-flavor">${esc(o.unit.def.description)}</div>
                <div class="opt-desc up">+30% damage and effect strength, +20% max HP.</div>${this.unitTags(o.unit.def, false)}`,
-        onSelect: () => { this.party.levelUp(o.unit); this.finishLevelUp(); },
+        onSelect: () => { party.levelUp(o.unit); this.finishLevelUp(); },
       };
+      if (o.type === 'gold') {
+        const amount = this.goldOfferAmount(), shown = Math.floor(amount * (1 + this.shopBonus.goldGain));
+        return {
+          html: `<div class="opt-head"><span class="opt-title">Pile of Gold</span><span class="opt-sub">Gold</span></div><div class="opt-desc"><span class="gold-text">+${shown} gold</span>, kept after the run for the shop.</div>`,
+          onSelect: () => { this.gainGold(amount); this.hud.toast(`+${shown} gold`); this.finishLevelUp(); },
+        };
+      }
       return {
         html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">Item</span></div><div class="opt-desc">${esc(describePickup(o.def))}</div>`,
         onSelect: () => { this.drops.applyPickup(o.id, o.def); this.finishLevelUp(); },
       };
     });
     const left = this.rerollsLeft(), free = this.freeRerolls > 0;
+    let focus = 0;
     if (offers.length && (free || left > 0)) {
       const note = free ? `free${left > 0 && left !== Infinity ? ` · ${left} left after` : ''}` : left === Infinity ? 'unlimited' : `${left} left`;
+      if (how === 'reroll') focus = options.length; // keep the cursor on Reroll for quick repeats
       options.push({
         html: `<div class="opt-title reroll">Reroll <span class="opt-sub">${note}</span></div>`,
-        onSelect: () => { if (free) this.freeRerolls--; else this.rerollsUsed++; this.openLevelUp(true); },
+        onSelect: () => { if (free) this.freeRerolls--; else this.rerollsUsed++; this.openLevelUp('reroll'); },
       });
     }
-    const size = `Party ${this.party.units.length}/${MAX_PARTY}`;
-    this.menu.show({ title: `Level ${this.level - this.pendingLevelUps + 1}`, subtitle: `Choose one · ${size}`, options, className: 'levelup', aside: this.tagSummary(), delay: rerolled ? 0 : LEVELUP_INPUT_DELAY });
-    if (rerolled) this.menu.select(options.length - 1); // keep the cursor on Reroll for quick repeats
+    if (this.banishesLeft > 0 && offers.some(o => o.def && o.type !== 'item')) {
+      if (how === 'keep') focus = options.length;
+      options.push({
+        html: `<div class="opt-title reroll">Banish <span class="opt-sub">${this.banishesLeft} left</span></div><div class="opt-desc">Remove an offered unit from this run</div>`,
+        onSelect: () => this.showBanish(),
+      });
+    }
+    options.push({ html: '<div class="opt-title reroll">Skip</div><div class="opt-desc">Take nothing this level-up</div>', onSelect: () => this.finishLevelUp() });
+    const size = `Party ${party.units.length}/${party.maxSize}`;
+    this.menu.show({ title: `Level ${this.level - this.pendingLevelUps + 1}`, subtitle: `Choose one · ${size}`, options, className: 'levelup', aside: this.tagSummary(), delay: how === 'new' ? LEVELUP_INPUT_DELAY : 0 });
+    if (focus) this.menu.select(focus);
+  }
+
+  /** Banish mode: A on an offered unit removes it from the run and fills its slot with a new offer. */
+  showBanish() {
+    const back = () => this.openLevelUp('keep');
+    const options = this.currentOffers.map((o, i) => (o.type === 'recruit' || o.type === 'level') && {
+      html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">Banish</span></div><div class="opt-desc">${esc(o.def.ability)}</div>`,
+      onSelect: () => {
+        this.banished.add(o.def.id);
+        this.banishesLeft--;
+        const shown = new Set(this.currentOffers.map(x => x.key));
+        const [fresh] = this.offers(1, shown);
+        if (fresh) this.currentOffers[i] = fresh; else this.currentOffers.splice(i, 1);
+        this.hud.toast(`${o.def.name} banished for this run`);
+        back();
+      },
+    }).filter(Boolean);
+    options.push({ html: '<div class="opt-title">Cancel</div>', onSelect: back });
+    this.menu.show({ title: 'Banish a unit', subtitle: `It won't be offered again this run · ${this.banishesLeft} banish${this.banishesLeft === 1 ? '' : 'es'} left`, options, onBack: back, className: 'levelup' });
   }
 
   /**
@@ -358,8 +513,8 @@ export class Game {
     ];
     if (this.save.settings.debugUnlocked) options.push({ html: '<div class="opt-title">Debug</div>', onSelect: () => this.showDebug() });
     options.push(
-      { html: '<div class="opt-title">Restart</div>', onSelect: () => this.startRun(this.startTag) },
-      { html: '<div class="opt-title">Quit to title</div>', onSelect: () => { this.teardown(); this.showTitle(); } },
+      { html: '<div class="opt-title">Restart</div><div class="opt-desc">Gold found so far is kept</div>', onSelect: () => { this.bankGold(); this.startRun(this.startTag, this.runSetup); } },
+      { html: '<div class="opt-title">Quit to main menu</div><div class="opt-desc">Gold found so far is kept</div>', onSelect: () => { this.bankGold(); this.teardown(); this.showMainMenu(); } },
     );
     this.menu.show({ title: 'Paused', body: this.partyDetails(), className: 'pause', options, onBack: () => this.resume(), keepIndex });
   }
@@ -427,6 +582,7 @@ export class Game {
       },
       { html: '<div class="opt-title">Defeat the last unit</div><div class="opt-desc">For testing deaths, Struggle and revives</div>', onSelect: () => { const u = p.units[p.units.length - 1]; if (u) { u.hp = 0; p.onUnitDown(u); } if (this.state === 'paused') this.showDebug(); } },
       { html: '<div class="opt-title">Kill all enemies</div>', onSelect: () => { for (const e of [...this.enemies.list]) if (!e.dead) this.enemies.kill(e); this.hud.toast('Enemies cleared'); } },
+      { html: '<div class="opt-title">+500 gold</div><div class="opt-desc">Added to your saved gold for the shop</div>', onSelect: () => { addGold(this.save, 500); this.hud.toast(`${this.save.gold} gold`); } },
       { html: '<div class="opt-title">Skip ahead 1 minute</div>', onSelect: () => { this.time += 60; this.hud.toast(`Time ${formatTime(this.time)}`); } },
       { html: '<div class="opt-title">Hide debug menu</div><div class="opt-desc">Enter the code again on the pause screen to bring it back</div>', onSelect: () => { this.save.settings.debugUnlocked = false; writeSave(this.save); this.pause(); } },
       { html: '<div class="opt-title">Back</div>', onSelect: () => this.pause() },
@@ -438,6 +594,7 @@ export class Game {
 
   teardown() {
     this.drops?.dispose();
+    this.runGold = null;
     this.party = null;
     this.scene = new THREE.Scene();
     this.scene.background = this.data.color('background').three;
@@ -456,6 +613,7 @@ export class Game {
     this.recorded = false;
     if (victory) this.survived = true;
     else this.recordRunOnce();
+    this.bankGold();
     const options = [];
     if (victory && this.data.level.endless?.allowed) {
       options.push({
@@ -464,12 +622,12 @@ export class Game {
       });
     }
     options.push(
-      { html: '<div class="opt-title">Try again</div><div class="opt-desc">Same starting tag</div>', onSelect: () => { this.recordRunOnce(); this.startRun(this.startTag); } },
-      { html: '<div class="opt-title">Choose a tag</div>', onSelect: () => { this.recordRunOnce(); this.teardown(); this.showTitle(); } },
+      { html: '<div class="opt-title">Try again</div><div class="opt-desc">Same starting tag</div>', onSelect: () => { this.recordRunOnce(); this.startRun(this.startTag, this.runSetup); } },
+      { html: '<div class="opt-title">Main menu</div><div class="opt-desc">Spend your gold in the shop</div>', onSelect: () => { this.recordRunOnce(); this.teardown(); this.showMainMenu(); } },
     );
     this.menu.show({
       title: victory ? 'You survived!' : this.survived ? 'Endless run over' : 'Your party fell',
-      subtitle: `${formatTime(this.time)} · level ${this.level} · ${this.kills} kills`,
+      subtitle: `${formatTime(this.time)} · level ${this.level} · ${this.kills} kills · <span class="gold-text">+${this.goldBanked} gold</span> (${this.save.gold} total)`,
       body: this.runStats(),
       className: 'gameover',
       options,

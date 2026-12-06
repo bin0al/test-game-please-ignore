@@ -1,18 +1,23 @@
-// The party: up to `MAX_PARTY` recruited units that move together around a leader point the
+// The party: up to `maxSize` (MAX_PARTY plus Party Size upgrades) recruited units that move together around a leader point the
 // player steers. Each unit has its own HP, level, buffs and attack. The run ends when the last
 // unit falls. Tag counts (unique units per tag) drive the synergies in tags.js.
 import * as THREE from 'three';
 import { computeMods } from './tags.js';
+import { applyShopMods } from './shop.js';
 
-export const MAX_PARTY = 7;
+export const MAX_PARTY = 7;      // before Party Size upgrades
+const PARTY_CAP = 10;            // most units any party can hold (formation slots and HP bars)
 export const MAX_LEVEL = 5;
 const LEVEL_DAMAGE = 0.3, LEVEL_HP = 0.2;
 const PARTY_SPEED = 4;
+const MIN_HIT = 0.5; // defense can lower a hit to this, never below
 const UNIT_INVULN = 0.5;
 // Formation slots relative to the leader point, in move-direction space (+x is forward). The first
-// unit leads at the tip; the rest fill a hexagon behind it, nearest slots first.
+// unit leads at the tip; the rest fill a hexagon behind it, nearest slots first, then (with Party
+// Size upgrades) the flanks and the tail.
 const SPACING = 1.05, H = SPACING * Math.sqrt(3) / 2;
-const SLOTS = [[0, 0], [-SPACING, 0], [-SPACING / 2, H], [-SPACING / 2, -H], [-SPACING * 1.5, H], [-SPACING * 1.5, -H], [-SPACING * 2, 0]];
+const SLOTS = [[0, 0], [-SPACING, 0], [-SPACING / 2, H], [-SPACING / 2, -H], [-SPACING * 1.5, H], [-SPACING * 1.5, -H], [-SPACING * 2, 0],
+  [-SPACING, 2 * H], [-SPACING, -2 * H], [-SPACING * 3, 0]];
 const FORMATION_TURN = 6; // radians per second the formation swings toward the move direction
 // Struggle: when no unit in the party can deal damage, support units fall back on a weak melee
 // swipe. Fixed damage and cooldown: no levels, buffs, synergies or enchantments apply.
@@ -50,7 +55,7 @@ export class Unit {
 
   get maxHp() {
     const m = this.g.party?.mods;
-    return this.def.hp * (1 + LEVEL_HP * (this.level - 1) + (m && this.hasTag('interdimensional') ? m.interdimensionalHp : 0));
+    return this.def.hp * (1 + LEVEL_HP * (this.level - 1) + (m?.maxHp ?? 0) + (m && this.hasTag('interdimensional') ? m.interdimensionalHp : 0));
   }
 
   buffTotal(stat) { let v = 0; for (const b of this.buffs) if (b.stat === stat) v += b.value; return v; }
@@ -60,7 +65,7 @@ export class Unit {
   /** All damage percent bonuses, added together. */
   damageMult() {
     const m = this.mods, g = this.g;
-    return Math.max(0.1, 1 + LEVEL_DAMAGE * (this.level - 1) + this.buffTotal('damage') + g.partyBuffTotal('damage')
+    return Math.max(0.1, 1 + LEVEL_DAMAGE * (this.level - 1) + m.damage + this.buffTotal('damage') + g.partyBuffTotal('damage')
       + (this.hasTag('arcane') ? m.arcaneDamage : 0) + (this.hasTag('interdimensional') ? m.interdimensionalDamage : 0));
   }
   dmg(base) { return base * this.damageMult(); }
@@ -77,7 +82,8 @@ export class Unit {
   takeDamage(raw, { ignoreInvuln = false, fromEnemy = true } = {}) {
     if (!this.alive || (!ignoreInvuln && this.invuln > 0) || this.g.godMode) return;
     let dmg = raw * Math.max(0, 1 + this.buffTotal('vulnerability'));
-    if (dmg > 1) dmg = Math.max(1, dmg - (this.def.defense ?? 0));
+    // Flat defense (the unit's own plus the shop's), but never below MIN_HIT.
+    if (dmg > MIN_HIT) dmg = Math.max(MIN_HIT, dmg - (this.def.defense ?? 0) - this.mods.defense);
     this.hp -= dmg;
     if (fromEnemy) { this.invuln = UNIT_INVULN; this.flash = 0.15; }
     if (fromEnemy && this.mods.hitResetsCooldown) { this.timer = 0; this.reloadLeft = Math.min(this.reloadLeft, 0.001); }
@@ -138,7 +144,7 @@ export class Unit {
     let d = target - m.group.rotation.y;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     m.group.rotation.y += d * Math.min(1, dt * 12);
-    m.update(dt, moving, PARTY_SPEED, this.def.hover ?? 0);
+    m.update(dt, moving, this.g.party.speed, this.def.hover ?? 0);
     m.setFlash(this.g.party.hurtColor, this.flash > 0 ? 0.8 : 0);
     this.def.animate?.(this, dt);
   }
@@ -176,13 +182,14 @@ export class Party {
     this.facing = Math.PI / 2;
     this.heading = this.facing; // formation direction; eases toward `facing`
     this.counts = {};
-    this.mods = computeMods({});
+    this.mods = applyShopMods(computeMods({}), g.shopBonus);
+    this.maxSize = MAX_PARTY + g.shopBonus.partySize;
     this.statsDirty = false;
     this.cleanseTimer = 0;
     this.hurtColor = g.data.color('playerDamaged').three;
     // Health bars over hurt units.
     const bar = (color, order) => {
-      const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false }), MAX_PARTY);
+      const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false }), PARTY_CAP);
       m.frustumCulled = false; m.renderOrder = order; m.count = 0;
       g.scene.add(m);
       return m;
@@ -199,10 +206,11 @@ export class Party {
     return [ox * c - oy * s, ox * s + oy * c];
   }
 
+  get speed() { return PARTY_SPEED * (1 + this.mods.moveSpeed); }
   get x() { return this.leader.x; }
   get y() { return this.leader.y; }
   get alive() { return this.units.length > 0; }
-  get full() { return this.units.length >= MAX_PARTY; }
+  get full() { return this.units.length >= this.maxSize; }
   has(defId) { return this.units.some(u => u.def.id === defId); }
 
   statsFor(def) {
@@ -233,7 +241,7 @@ export class Party {
     this.counts = counts;
     this.hasAttacker = this.units.some(u => !u.def.support);
     const before = this.mods;
-    this.mods = computeMods(counts);
+    this.mods = applyShopMods(computeMods(counts), this.g.shopBonus);
     // Buffs made permanent by Enchanting go back to timed ones if that synergy is lost.
     if (before.permanentBuffs && !this.mods.permanentBuffs)
       for (const u of this.units) for (const b of u.buffs) if (b.remaining === Infinity) b.remaining = b.duration;
@@ -276,9 +284,9 @@ export class Party {
 
   update(dt, move) {
     const g = this.g, L = this.leader;
-    const len = Math.hypot(move.x, move.y);
+    const len = Math.hypot(move.x, move.y), speed = this.speed;
     if (len > 0.01) {
-      L.x += move.x * PARTY_SPEED * dt; L.y += move.y * PARTY_SPEED * dt;
+      L.x += move.x * speed * dt; L.y += move.y * speed * dt;
       this.facing = Math.atan2(move.y, move.x);
     }
     g.map.collide(L, L.radius);
@@ -298,7 +306,7 @@ export class Party {
       const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy);
       if (d > 6) { u.x = tx; u.y = ty; }
       else if (d > 0.02) {
-        const step = Math.min(d, Math.max(PARTY_SPEED * 1.4, d * 4) * dt);
+        const step = Math.min(d, Math.max(speed * 1.4, d * 4) * dt);
         u.x += dx / d * step; u.y += dy / d * step;
       }
       g.map.collide(u, u.radius);

@@ -1,4 +1,4 @@
-// Loads the JSON data files (game settings, palette, enemies, drops, level) and validates
+// Loads the JSON data files (game settings, palette, enemies, drops, shop, level) and validates
 // cross-references so mistakes show up as console warnings. Units and tags live in code
 // (js/units/, js/tags.js).
 import * as THREE from 'three';
@@ -18,11 +18,12 @@ const DROP_EFFECTS = ['heal', 'healPercent', 'buff', 'collectAll'];
 const BUFF_STATS = ['damage', 'attackSpeed'];
 
 export async function loadData(levelId) {
-  const [game, palette, enemies, drops] = await Promise.all([
+  const [game, palette, enemies, drops, shop] = await Promise.all([
     fetchJson('./data/game.json'),
     fetchJson('./data/palette.json'),
     fetchJson('./data/enemies.json'),
     fetchJson('./data/drops.json'),
+    fetchJson('./data/shop.json'),
   ]);
   const level = await fetchJson(`./data/levels/${levelId ?? game.startingLevel}.json`);
 
@@ -64,7 +65,14 @@ export async function loadData(levelId) {
     }
   }
 
+  // Shop
+  const SHOP_FORMATS = ['percent', 'flat', 'count', 'unlock'];
+  for (const u of shop.upgrades) {
+    if (!u.id || !Array.isArray(u.costs) || !u.costs.length) warn(`shop.json: upgrade "${u.id ?? u.name}" needs an id and a list of costs.`);
+    if (!SHOP_FORMATS.includes(u.format)) warn(`shop.json: upgrade "${u.id}" format should be one of ${SHOP_FORMATS.join(', ')}.`);
+  }
+
   for (const w of warnings) console.warn(`[content] ${w}`);
 
-  return { game, colors, color, enemyById, level, drops, warnings };
+  return { game, colors, color, enemyById, level, drops, shop, warnings };
 }

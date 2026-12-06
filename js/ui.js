@@ -159,7 +159,7 @@ export class Hud {
     this.set('xp', (g.xp / g.xpToNext).toFixed(3), v => this.el.xpfill.style.width = `${v * 100}%`);
     this.set('lvl', g.level, v => this.el.level.textContent = `Lv ${v}`);
     this.set('time', formatTime(g.time) + (g.endless ? ' · endless' : ''), v => this.el.timer.textContent = v);
-    this.set('kills', g.kills, v => this.el.kills.textContent = `${v} kills`);
+    this.set('kills', `${g.kills} kills · ${Math.floor(g.runGold)} gold`, v => this.el.kills.textContent = v);
     // Party roster: fallen units (grayed, until a recruit replaces them), then the living with HP
     // bars (overheal shows past the end of the bar) and their active buffs.
     const chips = party.units.map(unitChips);

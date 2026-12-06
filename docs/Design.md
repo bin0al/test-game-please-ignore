@@ -9,7 +9,7 @@ The camera should render the game orthographically. This adds to the feeling of 
 
 ## Party and Units
 The player recruits units into a party, inspired by the traincar-and-tag system of Loopstructor. The party moves together; the player steers it.
-- **Party cap: 7 units.** Each unit has its own HP and its own unique attack. The run ends when every unit has fallen.
+- **Party cap: 7 units** (up to 10 with the Party Size upgrade). Each unit has its own HP and its own unique attack. The run ends when every unit has fallen.
 - **Units die for the rest of the run** (Guardian Angel aside), but can be offered and recruited again.
 - **Starting a run:** the player picks one tag from the full tag list (with descriptions). They start with a random unit that has that tag. No-win starts are acceptable: they cost little time and still teach what a tag can and can't do. If no unit in the party can deal damage, support units fall back on **Struggle** (a Pokémon nod): a weak, fixed-damage melee hit that announces itself on screen each time and never gains damage from levels, buffs or synergies.
 - **Level-ups** offer new units and level-ups for units already in the party (picking a unit you already have levels it up, up to level 5). Once the party is full, only level-ups for existing units are offered. Ground items (the random drops) fill any choices that units can't. The level-up screen shows every tag the party has, with its count and tiers, beside the choices.
@@ -19,6 +19,13 @@ The player recruits units into a party, inspired by the traincar-and-tag system 
 - **Attack speed** is global and also governs the delay between individual shots of Ballistic units. Ballistic units additionally have a magazine and a reload delay when it empties, set per unit (Railgunner reloads slowly, Magic Gunslinger quickly).
 - **Run stats:** each unit's damage, damage enabled through its enchantments, healing and kills show on the pause and end screens.
 - **Relics** (a more dynamic replacement for passives) will come later.
+- **Skip:** every level-up can be skipped (take nothing), so players are never forced to take a unit they don't want.
+
+## Gold and the Shop
+Enemies drop gold on their own chance, separate from item drops; piles of gold also fill level-up choices along with ground items once units run out. Gold is kept after every run and spent in the main menu's Shop on permanent upgrades (`data/shop.json`, from `docs/units/shop_details.csv`). Straight stat upgrades are cheap; build-shaping ones (Unit Choices, Party Size) are expensive. For now the economy is fast (about 10 full runs buys everything) so each run feels like a big step; a fuller release would slow it down. Any rank can be sold back for its full price, so no choice is a trap.
+- **Banish** (charges per run): on the level-up screen, remove an offered unit from the run; its slot gets a new offer.
+- **Tag Banish / Tag Favor:** chosen before the run, after the starting tag. A banished tag's units aren't offered; a favored tag's units are offered twice as often.
+- **Enemy Strength / Enemy Spawns:** opt-in difficulty. Strength raises enemy HP and damage, and XP, gold and item drop rates with it.
 
 Unit and tag source material lives in `docs/units/unit_details.csv` and `docs/units/tag_details.csv`. In those sheets, "Description" is flavor text shown in-game, "Ability (in-game)" is the player-facing summary, "Ability (technical)" is implementation notes only, and "Visual Style" describes the look (blank = designer's choice).
 

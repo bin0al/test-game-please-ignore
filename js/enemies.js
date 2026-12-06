@@ -59,10 +59,11 @@ export class Enemies {
   spawn(def, x, y) {
     const g = this.g;
     const growth = 1 + (g.data.level.enemyHpGrowthPerMinute ?? 0) * (g.scalingTime() / 60);
-    const hp = def.hp * growth;
+    const strength = 1 + g.shopBonus.enemyStrength; // Enemy Strength upgrade: more HP and damage
+    const hp = def.hp * growth * strength;
     const e = {
       id: this.nextId++, def, x, y, hp, maxHp: hp, radius: def.size, speed: def.moveSpeed, armor: def.armor,
-      damage: def.damage, xp: def.xp, flash: 0, dead: false, phase: g.rng() * 10,
+      damage: def.damage * strength, xp: def.xp, flash: 0, dead: false, phase: g.rng() * 10,
       // statuses (see combat.js)
       dots: { burn: null, poison: null }, chill: null, paralyzed: 0, speedMultiplier: 1,
       // Shaman effects: permanent multipliers and timed behaviors
@@ -84,17 +85,18 @@ export class Enemies {
 
   updateSpawning(dt) {
     const g = this.g;
-    const lvl = g.data.level;
-    if (this.list.length >= lvl.maxEnemies) return;
+    const lvl = g.data.level, more = 1 + g.shopBonus.enemySpawns; // Enemy Spawns upgrade
+    const cap = Math.round(lvl.maxEnemies * more);
+    if (this.list.length >= cap) return;
     // Spawn just outside the visible area.
     const view = g.viewRadius();
     const t = g.scalingTime();
     for (const s of lvl.spawns) {
       if (t < s.fromSecond || t > s.toSecond) continue;
       const k = (t - s.fromSecond) / Math.max(1, s.toSecond - s.fromSecond);
-      const rate = s.perSecondStart + (s.perSecondEnd - s.perSecondStart) * k;
+      const rate = (s.perSecondStart + (s.perSecondEnd - s.perSecondStart) * k) * more;
       this.spawnAcc[s.enemy] = (this.spawnAcc[s.enemy] ?? 0) + rate * dt;
-      while (this.spawnAcc[s.enemy] >= 1 && this.list.length < lvl.maxEnemies) {
+      while (this.spawnAcc[s.enemy] >= 1 && this.list.length < cap) {
         this.spawnAcc[s.enemy] -= 1;
         const pt = g.map.spawnPoint(g.party.x, g.party.y, view + 1, view + 4, g.rng);
         if (pt) this.spawn(g.data.enemyById[s.enemy], pt.x, pt.y);

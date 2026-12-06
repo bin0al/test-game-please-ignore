@@ -1,0 +1,25 @@
+{
+  "_comment": "Permanent upgrades bought with gold between runs. `costs` has one price per rank (so its length is the rank count); `perRank` is the bonus each rank adds, shown with `format` (percent, flat, or count). Refunds return the full price. Saves refer to upgrades by id.",
+  "upgrades": [
+    { "id": "collectRange",  "name": "Collection Range", "description": "Collect XP, gold and items from further away.", "perRank": 0.10, "format": "percent", "costs": [15, 25, 40, 60, 85] },
+    { "id": "area",          "name": "AoE Range",        "description": "Bigger blasts, zones and auras.",                 "perRank": 0.10, "format": "percent", "costs": [20, 40, 70] },
+    { "id": "range",         "name": "Attack Range",     "description": "Units attack from further away.",                 "perRank": 0.10, "format": "percent", "costs": [25, 50, 85] },
+    { "id": "maxHp",         "name": "Health",           "description": "Max HP for every unit.",                          "perRank": 0.10, "format": "percent", "costs": [20, 35, 55, 80, 110] },
+    { "id": "moveSpeed",     "name": "Move Speed",       "description": "The party moves faster.",                         "perRank": 0.10, "format": "percent", "costs": [20, 35, 55, 80, 110] },
+    { "id": "xpGain",        "name": "XP Gain",          "description": "More XP from every gem.",                         "perRank": 0.05, "format": "percent", "costs": [25, 45, 70, 100, 140] },
+    { "id": "dropChance",    "name": "Item Drop Chance", "description": "Makes items more likely to drop when defeating enemies.", "perRank": 0.10, "format": "percent", "costs": [25, 45, 70, 100, 140] },
+    { "id": "goldGain",      "name": "Gold Gain",        "description": "More gold from every coin and gold reward.",      "perRank": 0.10, "format": "percent", "costs": [30, 55, 85, 120, 160] },
+    { "id": "damage",        "name": "Damage",           "description": "Damage for every unit.",                          "perRank": 0.10, "format": "percent", "costs": [50, 100, 175] },
+    { "id": "attackSpeed",   "name": "Attack Speed",     "description": "Every unit attacks faster.",                      "perRank": 0.05, "format": "percent", "costs": [50, 100, 175] },
+    { "id": "regen",         "name": "Regen",            "description": "Every unit slowly regenerates HP (per minute).", "perRank": 2,    "format": "flat", "unit": " HP/min", "costs": [60, 110, 180] },
+    { "id": "defense",       "name": "Defense",          "description": "Decreases damage taken (down to a minimum of 0.5).", "perRank": 0.5, "format": "flat", "costs": [40, 70, 110, 160, 220] },
+    { "id": "rerolls",       "name": "Extra Rerolls",    "description": "More rerolls each run.",                          "perRank": 1, "format": "count", "costs": [60, 120, 200] },
+    { "id": "banishes",      "name": "Banishes",         "description": "Prevent a unit from appearing again this run.",   "perRank": 1, "format": "count", "costs": [40, 70, 110, 160, 220] },
+    { "id": "tagBanish",     "name": "Tag Banish",       "description": "Before a run, choose a tag: units with it won't be offered.", "perRank": 1, "format": "unlock", "costs": [250] },
+    { "id": "tagFavor",      "name": "Tag Favor",        "description": "Before a run, choose a tag: its units are offered twice as often.", "perRank": 1, "format": "unlock", "costs": [250] },
+    { "id": "choices",       "name": "Unit Choices",     "description": "Adds an additional option when choosing a unit.", "perRank": 1, "format": "count", "costs": [400] },
+    { "id": "partySize",     "name": "Party Size",       "description": "Maximum party size increases by 1 per rank.",     "perRank": 1, "format": "count", "costs": [300, 600, 1000] },
+    { "id": "enemyStrength", "name": "Enemy Strength",   "description": "Enemies have more HP and deal more damage. XP, gold and item drop rates rise with it.", "perRank": 0.10, "format": "percent", "costs": [20, 35, 55, 80, 110] },
+    { "id": "enemySpawns",   "name": "Enemy Spawns",     "description": "More enemies spawn.",                             "perRank": 0.10, "format": "percent", "costs": [20, 35, 55, 80, 110] }
+  ]
+}

@@ -1,16 +1,18 @@
 // Things the party collects by walking near them.
 // Gems: XP dropped by every enemy; nearby gems merge, and their color follows their value.
+// Coins: gold, rolled per enemy (goldChance, gold in enemies.json) separately from item drops.
 // Drops: rare item pickups (food, buffs, black hole) rolled from data/drops.json.
-// Both are pulled in once inside the party's pickup range (measured from the party's center).
+// All are pulled in once inside the party's pickup range (measured from the party's center).
 import * as THREE from 'three';
 import { SpatialHash } from './spatial.js';
 import { okhsl } from './color.js';
 
 const MAX_GEMS = 800;
+const MAX_COINS = 300;
 const PULL_ACCEL = 30; // flying pickups speed up so a Black Hole can reel in the whole map
 
-/** Pickup range in world units, from the party's center. */
-export const pickupRange = g => g.data.game.pickupRange ?? 2.6;
+/** Pickup range in world units, from the party's center (Collection Range upgrades widen it). */
+export const pickupRange = g => (g.data.game.pickupRange ?? 2.6) * (1 + (g.party?.mods.pickupRange ?? 0));
 
 /** Moves a flying pickup toward the party. Returns true once it is close enough to collect. */
 function fly(g, o, dt) {
@@ -133,6 +135,62 @@ export class Gems {
   }
 }
 
+// ---------- Gold ----------
+
+export class Coins {
+  constructor(g) {
+    this.g = g;
+    this.list = [];
+    const geo = new THREE.CylinderGeometry(0.15, 0.15, 0.05, 10);
+    geo.rotateX(Math.PI / 2); // stand on edge, spin about the vertical axis
+    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: g.data.color('gold').three, flatShading: true }), MAX_COINS);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    g.scene.add(this.mesh);
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._y = new THREE.Vector3(0, 1, 0);
+  }
+
+  /** Rolls an enemy's gold. Enemy Strength raises the chance (past 100% it adds to the amount). */
+  onEnemyKilled(e) {
+    const g = this.g, base = e.def.goldChance ?? 0;
+    if (!base || !e.def.gold) return;
+    const chance = base * (1 + g.shopBonus.enemyStrength);
+    const rolls = Math.floor(chance) + (g.rng() < chance % 1 ? 1 : 0);
+    if (rolls) this.drop(e.x, e.y, e.def.gold * rolls);
+  }
+
+  drop(x, y, value) {
+    if (this.list.length >= MAX_COINS) { this.list[this.list.length - 1].value += value; return; }
+    const a = this.g.rng() * Math.PI * 2;
+    this.list.push({ x: x + Math.cos(a) * 0.2, y: y + Math.sin(a) * 0.2, value, flying: false, flyTime: 0, dead: false, spin: this.g.rng() * 6 });
+  }
+
+  collectAll() { for (const c of this.list) c.flying = true; }
+
+  update(dt) {
+    const g = this.g, pl = g.party, r2 = pickupRange(g) ** 2;
+    for (const c of this.list) {
+      if (!c.flying && (pl.x - c.x) ** 2 + (pl.y - c.y) ** 2 < r2) c.flying = true;
+      if (c.flying && fly(g, c, dt)) { c.dead = true; g.gainGold(c.value); }
+    }
+    this.list = this.list.filter(c => !c.dead);
+  }
+
+  render() {
+    const t = this.g.time;
+    let n = 0;
+    for (const c of this.list) {
+      this._q.setFromAxisAngle(this._y, t * 3 + c.spin);
+      this._p.set(c.x, 0.28 + Math.sin(t * 4 + c.spin) * 0.05, c.y);
+      this._s.setScalar(Math.min(1.8, 1 + Math.log2(c.value) * 0.15));
+      this.mesh.setMatrixAt(n++, this._m.compose(this._p, this._q, this._s));
+    }
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
 // ---------- Item drops ----------
 
 /** Low-poly models for drops, built from shared geometry. `color` is the pickup's palette color. */
@@ -175,7 +233,7 @@ export function describePickup(def) {
       case 'heal': return `Heals your most hurt unit ${e.amount} HP.`;
       case 'healPercent': return `Heals your most hurt unit ${Math.round(e.percent * 100)}% of its max HP.`;
       case 'buff': return `+${Math.round(e.value * 100)}% ${e.stat === 'attackSpeed' ? 'attack speed' : e.stat} for the party, ${e.durationSeconds}s.`;
-      case 'collectAll': return 'Pulls every XP gem and item on the map to you, except other Black Holes.';
+      case 'collectAll': return 'Pulls every XP gem, coin and item on the map to you, except other Black Holes.';
       default: return '';
     }
   }).join(' ');
@@ -222,9 +280,10 @@ export class Drops {
     return { group, spinner };
   }
 
-  /** Rolls the drop table for a dead enemy. */
+  /** Rolls the drop table for a dead enemy (Item Drop Chance and Enemy Strength raise the chance). */
   onEnemyKilled(e) {
-    const chance = e.def.dropChance ?? 0;
+    const s = this.g.shopBonus;
+    const chance = (e.def.dropChance ?? 0) * (1 + s.dropChance + s.enemyStrength);
     if (!chance || this.g.rng() >= chance) return;
     let rolls = 1, made = 0;
     const max = this.defs.maxPerKill ?? 8;
@@ -292,7 +351,7 @@ export class Drops {
           g.addPartyBuff({ key: `drop:${id}:${e.stat}`, stat: e.stat, value: e.value, duration: e.durationSeconds });
           lines.push(`+${Math.round(e.value * 100)}% ${e.stat === 'attackSpeed' ? 'attack speed' : e.stat} for ${e.durationSeconds}s`);
           break;
-        case 'collectAll': g.gems.collectAll(); this.collectAll(); break;
+        case 'collectAll': g.gems.collectAll(); g.coins.collectAll(); this.collectAll(); break;
       }
     }
     g.hud.toast(lines.length ? `${def.name}: ${lines.join(', ')}` : def.name);
