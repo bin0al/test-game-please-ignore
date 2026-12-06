@@ -444,7 +444,7 @@ export class Game {
       if (!caps.length) { pool.push({ type: 'level', unit: u, def: u.def, key: u.def.id, w: w(u) }); continue; }
       for (const cap of caps) {
         const key = `${u.def.id}:${cap.id}`;
-        if (!skip.has(key)) pool.push({ type: 'capstone', unit: u, def: u.def, cap, key, w: w({ tags: [...u.tags, ...(cap.addTags ?? [])] }) });
+        if (!skip.has(key) && !this.banished.has(key)) pool.push({ type: 'capstone', unit: u, def: u.def, cap, key, w: w({ tags: [...u.tags, ...(cap.addTags ?? [])] }) });
       }
     }
     const offers = this.weightedPick(pool, n);
@@ -517,7 +517,7 @@ export class Game {
     if (this.banishesLeft > 0 && offers.some(o => o.def && o.type !== 'item')) {
       if (how === 'keep') focus = options.length;
       options.push({
-        html: `<div class="opt-title reroll">Banish <span class="opt-sub">${this.banishesLeft} left</span></div><div class="opt-desc">Remove an offered unit from this run</div>`,
+        html: `<div class="opt-title reroll">Banish <span class="opt-sub">${this.banishesLeft} left</span></div><div class="opt-desc">Remove an offered card from this run</div>`,
         onSelect: () => this.showBanish(),
       });
     }
@@ -528,28 +528,25 @@ export class Game {
   }
 
   /**
-   * Banish mode: A on an offered unit removes it from the run (every card for it, capstones too)
-   * and fills its slots with new offers.
+   * Banish mode: A on an offered card removes it from the run and fills its slot with a new offer.
+   * A unit's card banishes the unit; a capstone card banishes only that capstone (the unit's other
+   * capstones can still be offered).
    */
   showBanish() {
     const back = () => this.openLevelUp('keep');
-    const seen = new Set();
-    const options = this.currentOffers.map(o => ['recruit', 'level', 'capstone'].includes(o.type) && !seen.has(o.def.id) && seen.add(o.def.id) && {
-      html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">Banish</span></div><div class="opt-desc">${esc(o.unit?.ability ?? o.def.ability)}</div>`,
+    const options = this.currentOffers.map((o, i) => ['recruit', 'level', 'capstone'].includes(o.type) && {
+      html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">${o.cap ? `<span class="capstone-name">${esc(o.cap.name)}</span> · ` : ''}Banish</span></div><div class="opt-desc">${esc(o.cap?.summary ?? o.unit?.ability ?? o.def.ability)}</div>`,
       onSelect: () => {
-        this.banished.add(o.def.id);
+        this.banished.add(o.key); // a unit's key is its id; a capstone's is unitId:capstoneId
         this.banishesLeft--;
-        for (let i = this.currentOffers.length - 1; i >= 0; i--) {
-          if (this.currentOffers[i].def?.id !== o.def.id || this.currentOffers[i].type === 'item') continue;
-          const [fresh] = this.offers(1, new Set(this.currentOffers.map(x => x.key)));
-          if (fresh) this.currentOffers[i] = fresh; else this.currentOffers.splice(i, 1);
-        }
-        this.hud.toast(`${o.def.name} banished for this run`);
+        const [fresh] = this.offers(1, new Set(this.currentOffers.map(x => x.key)));
+        if (fresh) this.currentOffers[i] = fresh; else this.currentOffers.splice(i, 1);
+        this.hud.toast(`${o.cap ? `${o.def.name}: ${o.cap.name}` : o.def.name} banished for this run`);
         back();
       },
     }).filter(Boolean);
     options.push({ html: '<div class="opt-title">Cancel</div>', onSelect: back });
-    this.menu.show({ title: 'Banish a unit', subtitle: `It won't be offered again this run · ${this.banishesLeft} banish${this.banishesLeft === 1 ? '' : 'es'} left`, options, onBack: back, className: 'levelup' });
+    this.menu.show({ title: 'Banish a card', subtitle: `It won't be offered again this run · ${this.banishesLeft} banish${this.banishesLeft === 1 ? '' : 'es'} left`, options, onBack: back, className: 'levelup' });
   }
 
   /**
@@ -578,7 +575,7 @@ export class Game {
 
   /** Party and synergy details, shown when paused. */
   partyDetails() {
-    const units = this.party.units.map(u => `<div class="pause-item"><b>${esc(u.name)}</b> <span>Lv ${u.level}${u.capstone ? ` · <i class="capstone-name">${esc(u.capstone.name)}</i>` : ''} · ${Math.ceil(u.hp * 10) / 10}/${Math.round(u.maxHp * 10) / 10} HP</span>
+    const units = this.party.units.map(u => `<div class="pause-item"><b>${esc(u.name)}</b> <span>${u.capstone ? `<i class="capstone-name">${esc(u.capstone.name)}</i>` : `Lv ${u.level}`} · ${Math.ceil(u.hp * 10) / 10}/${Math.round(u.maxHp * 10) / 10} HP</span>
       <div class="opt-desc">${esc(u.ability)}</div>${this.statsLine(u.stats)}${this.unitTags(u, false)}</div>`).join('');
     const tags = TAGS.filter(t => this.party.counts[t.id]).sort((a, b) => this.party.counts[b.id] - this.party.counts[a.id])
       .map(t => `<div class="pause-item"><b>${esc(t.name)}</b> <span>${this.party.counts[t.id]}</span>${this.tierList(t, this.party.counts[t.id])}</div>`).join('');

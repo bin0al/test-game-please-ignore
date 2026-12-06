@@ -185,7 +185,7 @@ export class Hud {
       const living = party.units.map((u, i) => {
         const f = Math.max(0, u.hp / u.maxHp);
         const chipHtml = chips[i].length ? `<div class="unit-chips">${chips[i].map(([cls, label, t]) => `<span class="chip ${cls}">${label}${t ? ` ${t}` : ''}</span>`).join('')}</div>` : '';
-        return `<div class="hud-unit"><div class="hud-unit-name"><b>${esc(u.name)}</b> <span>Lv ${u.level}${u.capstone ? ` · <i class="capstone-name">${esc(u.capstone.name)}</i>` : ''}${u.reloadLeft > 0 ? ' · reloading' : ''}</span></div>
+        return `<div class="hud-unit"><div class="hud-unit-name"><b>${esc(u.name)}</b> <span>${u.capstone ? `<i class="capstone-name">${esc(u.capstone.name)}</i>` : `Lv ${u.level}`}${u.reloadLeft > 0 ? ' · reloading' : ''}</span></div>
           <div class="unit-hp"><div class="unit-hpfill" style="width:${Math.min(1, f) * 100}%"></div>${f > 1 ? `<div class="unit-over" style="width:${Math.min(1, f - 1) * 100}%"></div>` : ''}</div>${chipHtml}</div>`;
       });
       this.el['hud-party'].innerHTML = [...fallen, ...living].join('');
