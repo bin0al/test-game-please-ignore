@@ -27,7 +27,7 @@ export function part(geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1
 }
 
 export const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-export const cyl = (rt, rb, h, seg = 8) => new THREE.CylinderGeometry(rt, rb, h, seg);
+export const cyl = (rt, rb, h, seg = 8, ...rest) => new THREE.CylinderGeometry(rt, rb, h, seg, ...rest);
 export const sphere = (r, w = 8, h = 6, ...rest) => new THREE.SphereGeometry(r, w, h, ...rest);
 export const cone = (r, h, seg = 8) => new THREE.ConeGeometry(r, h, seg);
 export const torus = (r, t, rs = 5, ts = 12, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, rs, ts, arc);

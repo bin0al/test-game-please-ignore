@@ -45,6 +45,7 @@ export class Enemies {
     this.flashColor = g.data.color('enemyHit').three;
     this.poisonColor = g.data.color('fx.poison').three;
     this.burnColor = g.data.color('fx.fire').three;
+    this.holyFireColor = g.data.color('fx.holyFire').three;
     this.chillColor = g.data.color('fx.chill').three;
     this.paralyzeColor = g.data.color('fx.lightning').three;
     this.charmColor = g.data.color('fx.charm').three;
@@ -63,7 +64,7 @@ export class Enemies {
       id: this.nextId++, def, x, y, hp, maxHp: hp, radius: def.size, speed: def.moveSpeed, armor: def.armor,
       damage: def.damage * (1 + g.enemyBonus.damage), xp: def.xp, flash: 0, dead: false, phase: g.rng() * 10,
       // statuses (see combat.js)
-      dots: { burn: null, poison: null }, chill: null, paralyzed: 0, speedMultiplier: 1,
+      dots: { burn: null, poison: null }, holyFire: [], chill: null, paralyzed: 0, speedMultiplier: 1,
       // Shaman effects: permanent multipliers and timed behaviors
       speedPerm: 1, powerPerm: 1, powerTaken: 0, haste: 0, empower: 0, taunt: 0, charm: 0, fear: 0, statusSrc: null,
       lastContact: -99,
@@ -145,7 +146,7 @@ export class Enemies {
       } else if (e.charm <= 0 && e.fear <= 0) {
         for (const u of units) {
           const rr = e.radius + u.radius;
-          if ((e.x - u.x) ** 2 + (e.y - u.y) ** 2 < rr * rr) u.takeDamage(this.contactDamage(e));
+          if ((e.x - u.x) ** 2 + (e.y - u.y) ** 2 < rr * rr) u.takeDamage(this.contactDamage(e), { source: e });
         }
       }
       e.flash -= dt;
@@ -171,6 +172,7 @@ export class Enemies {
       const c = this._c.copy(m.base);
       if (e.dots.poison) c.lerp(this.poisonColor, 0.5);
       else if (e.dots.burn) c.lerp(this.burnColor, 0.5);
+      if (e.holyFire?.length) c.lerp(this.holyFireColor, 0.55);
       if (e.chill) c.lerp(this.chillColor, 0.45 + 0.08 * e.chill.stacks);
       if (e.paralyzed > 0) c.lerp(this.paralyzeColor, 0.6);
       if (e.charm > 0) c.lerp(this.charmColor, 0.6);

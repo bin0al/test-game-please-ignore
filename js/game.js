@@ -238,7 +238,7 @@ export class Game {
     this.gems.drop(e.x, e.y, e.xp * (1 + this.enemyBonus.rewards)); // Enemy Strength raises rewards
     this.coins.onEnemyKilled(e);
     this.drops.onEnemyKilled(e);
-    for (const u of this.party.units) u.def.onEnemyKilled?.(u, e, this.combat);
+    for (const u of this.party.units) u.hook('onEnemyKilled')?.(u, e, this.combat);
     this.mode.onEnemyKilled?.(e);
     e.onKilled?.(e); // events' own enemies (a Champion's reward)
   }
@@ -530,7 +530,7 @@ export class Game {
     }
     const offers = this.weightedPick(tag ? pool.filter(o => (o.unit ?? o.def).tags.includes(tag)) : pool, n);
     if (offers.length < n && filler) {
-      const filler = Object.entries(this.data.drops.pickups).map(([id, def]) => ({ type: 'item', id, def, key: id }));
+      const filler = Object.keys(this.data.drops.pickups).map(id => this.drops.resolve(id)).map(({ id, def }) => ({ type: 'item', id, def, key: id }));
       filler.push({ type: 'gold', key: 'gold' });
       offers.push(...this.shuffle(filler.filter(o => !skip.has(o.key))).slice(0, n - offers.length));
     }

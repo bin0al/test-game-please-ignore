@@ -1,0 +1,63 @@
+Name,Capstone Name,Capstone Tag,Unit Tags,Description (in-game),Visual Changes,Mechanical Changes
+Alchemist,,,"Occult, Healing",,,
+Alchemist,,,"Occult, Healing",,,
+Assassin's Chemist,,,"Poison, Enchanting",,,
+Assassin's Chemist,,,"Poison, Enchanting",,,
+Blowgunner,,,"Poison, Ballistic",,,
+Blowgunner,,,"Poison, Ballistic",,,
+Boltcaller,,,"Discharging, Enchanting",,,
+Boltcaller,,,"Discharging, Enchanting",,,
+Combat Medic,,,"Healing, Blazing",,,
+Combat Medic,,,"Healing, Blazing",,,
+Death Cultist,,,"Occult, Poison",,,
+Death Cultist,,,"Occult, Poison",,,
+Esotericist,,,"Occult, Arcane",,,
+Esotericist,,,"Occult, Arcane",,,
+Firecaller,,,"Blazing, Enchanting",,,
+Firecaller,,,"Blazing, Enchanting",,,
+Frostcaller,,,"Frigid, Enchanting",,,
+Frostcaller,,,"Frigid, Enchanting",,,
+Fusilladier,,,"Demolitionist, Ballistic",,,
+Fusilladier,,,"Demolitionist, Ballistic",,,
+Gas Artillerist,White Phosphorus,Blazing,"Demolitionist, Poison",Finally updated his war crimes for the modern era! His poison gas is replaced with toxic white smoke that both inflicts poison and sets enemies alight.,Gas mask and outfit are slightly modernized.,"Poison gas attack is replaced by a white attack that behaves almost identically. This new attack has slightly increased AoE range, and inflicts both fire and poison DoTs."
+Gas Artillerist,Weird Science,Occult,"Demolitionist, Poison","War is hell; Why not lean into it? Unspeakable eldritch forces enter our world under the veil of his toxic clouds, seeking to take what is theirs.",Hat brim and clothes now have a number of strange charms and wards hanging from them.,"Poison clouds now persist for longer. While they persist, they frequently target the closest enemy not already within the cloud with a tentacle, pulling the target into the cloud. Tentacle inflicts no damage on its own."
+Glorious Sunface,Shattered,Occult,"Interdimensional, Divine","He has seen that which wasn't meant to be understood, and his faith didn't survive. Brutalizes his enemies with a golden flail of rings, and retaliates with an eruption of golden circles when hit.","His mask's bottom quarter has been removed, and he now wields a flail with 3 golden rings attached. Slightly darker and dirtier, with some golden tattoos up and down his body. Based on the Broken Goldmask NPC added in the Tarnished Edition DLC for Elden Ring; Use that as style inspiration for both the model and his attacks.","Original ring attack is replaced. Now, he uses two attacks. One is a melee attack that hits in golden arcs. The attack speed should feel inconsistent and random, 1 to 3 seconds between attacks without attack speed upgrades. The other attack is triggered in retaliation to damage. It creates golden rings on the ground, in the direction of the damage source. It should create rings in the shape of the classic flower of life design, with each circle being created in order giving the appearance of a wave of golden circles."
+Glorious Sunface,Perfect,Arcane,"Interdimensional, Divine","He has seen that which wasn't meant to be understood, and now knows what must be done. His righteous pursuit of this noble goal empowers him with abilities no mortal should possess.","He should appear slightly brighter and shinier, with a slight golden sparkle effect visible.","Replaces original ring attack. Now fires a slow-moving golden projectile of light toward the highest HP enemy. This projectile has unlimited piercing, and locks on to enemies. While active, continuously fires smaller golden projectiles that lock on to random enemies. These smaller projectiles are faster, deal low damage, and don't pierce, but fire rapidly."
+Guardian Angel,Vindicative,Blazing,"Healing, Divine","A searing beacon of vengeful power. Passes judgement on all enemies when a party member is killed, even if resurrected.","Model gains golden shoulder armor and a light yellow aura of holy fire. This effect should be noticable, but not overwhelmingly so.","""Passes Judgement"" is just a flashy way to say it damages all enemies and sets them alight. This should be a separate, stackable fire DoT, which looks white/yellow rather than orange. This ensures it can stack effectively with Zoroastrian's death trigger."
+Guardian Angel,Beneficent,Enchanting,"Healing, Divine","An unceasing bulwark of grace. Blesses party members with the ability to stare Death in the eyes, and simply say ""No"".","Model gains a sunray effect coming down from above. This effect should be noticable, but not overwhelmingly so. The source of the sunray shouldn't be too far above the model; It should still be clearly associated with this unit, and not impede visibility.","Whenever resurrection ability is off of cooldown, begins infrequently casting an enchantment on party members that will immediately trigger a resurrection if they die. This blessing is activated before Guardian Angel's normal resurrection takes effect. Needs a slow cast speed; Should only ever be possible to achieve full party coverage by having max enchanting buff, and it should still take some time to get there."
+Homeopath,,,"Healing, Enchanting",,,
+Homeopath,,,"Healing, Enchanting",,,
+Kabbalist,,,"Occult, Enchanting",,,
+Kabbalist,,,"Occult, Enchanting",,,
+Magic Gunslinger,,,"Arcane, Ballistic",,,
+Magic Gunslinger,,,"Arcane, Ballistic",,,
+Meteor Mage,,,"Blazing, Demolitionist",,,
+Meteor Mage,,,"Blazing, Demolitionist",,,
+Neoplatonist,,,"Occult, Divine",,,
+Neoplatonist,,,"Occult, Divine",,,
+Paralyzer,,,"Frigid, Poison",,,
+Paralyzer,,,"Frigid, Poison",,,
+Railgunner,,,"Discharging, Ballistic",,,
+Railgunner,,,"Discharging, Ballistic",,,
+Red Plumber,Mushroom-Loving,Healing,"Interdimensional, Blazing",Has a knack for finding edible mushrooms that heal the entire party!,Now holds a green mushroom.,"Items drop 30% more often. All healing item drops are replaced with green mushrooms. These heal the entire party by the original item's heal amount, and are also affected by any Healing tag buffs."
+Red Plumber,Hammer-Wielding,Ballistic,"Interdimensional, Blazing","Found a hammer! And... Another? Wait, where is he even holding these things?",Now holds a black steel hammer.,"Throws a hammer at the nearest enemy. Can pierce 5 enemies. Knocks back enemies hit. Magazine size of one, with a default 8 second reload."
+Shaman,,,"Poison, Divine",,,
+Shaman,,,"Poison, Divine",,,
+Shatterer,,,"Frigid, Demolitionist",,,
+Shatterer,,,"Frigid, Demolitionist",,,
+Space Armyguy,Janitor,Divine,"Interdimensional, Ballistic","After thousands of years of peerless bravery in the face of evil and corruption, he's been promoted. At last, he's ready to face down the forces of evil, mop in hand. Gains a powerful close range sweeping attack.","Armor changes to gold, with a red plume on top of the helmet. His firearm is now mounted on the end of a golden glaive, right next to the blade.","Gains a melee attack that comes out quick. Not used until an enemy is in range, but deals huge damage in a wide arc. Length should be long enough to generally protect the party from occasional enemies that get too close, but attack speed should be slow enough that it can't be constantly relied on."
+Space Armyguy,Heretical,Demolitionist,"Interdimensional, Ballistic","XP for the XP gods, gold for the gold shop! His firearm now holds 15 extra rounds, has larger explosions, and spreads out over a wider area. Not a bad trade for his soul!",Armor changes to red with black trim. Some spiky details appear along the trim.,Bolt gun holds 15 more rounds in the magazine and increase AoE range. The added demolitionist tag should also allow it to benefit from the demolitionist tier 4 buff.
+Space Bounty Hunter,Gravity Armor,Demolitionist,"Interdimensional, Arcane","After yet again losing all of her good gear at the start of the game, the bounty hunter finally found all the good stuff again. How do all these different planets manage to have her favorite, custom-built pieces of gear on-hand, anyway?","Model recolor, replaces the orange and yellow with purple, resembling the Gravity Suit upgrade.","Gains a missile attack, in addition to keeping the existing charge beam. Missile has long range, somewhat slow projectile speed, and locks on to the targeted enemy. Missile fires at highest HP enemy; The charge beam continues firing at the closest enemy."
+Space Bounty Hunter,Zero Armor,Ballistic,"Interdimensional, Arcane","I promise, shedding the armor and staging an assault wearing a tight bodysuit is a wise tactical decision. Her sidearm will probably be just as powerful as 4 different beams and 400 pounds of explosives.","Full model replacement; Should look very similar to Zero Suit Samus. A recognizably female form, with a longe, blonde ponytail and a light blue jumpsuit.","Increases party move speed by 20%. Replaces the arm cannon weapon with an energy pistol. Energy pistol has an 8 round magazine with quick fire rate and reload. When it hits an enemy, they're paralyzed for a second. Aims at non-paralyzed enemies."
+Storm Summoner,,,"Frigid, Discharging",,,
+Storm Summoner,,,"Frigid, Discharging",,,
+War Mage,,,"Arcane, Demolitionist",,,
+War Mage,,,"Arcane, Demolitionist",,,
+White Mage,,,"Healing, Interdimensional",,,
+White Mage,,,"Healing, Interdimensional",,,
+Wild Mage,,,"Discharging, Arcane",,,
+Wild Mage,,,"Discharging, Arcane",,,
+Wrathful Smiter,,,"Discharging, Divine",,,
+Wrathful Smiter,,,"Discharging, Divine",,,
+Zoroastrianist,,,"Occult, Blazing",,,
+Zoroastrianist,,,"Occult, Blazing",,,

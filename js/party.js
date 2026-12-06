@@ -81,6 +81,12 @@ export class Unit {
   // Identity: the unit's own values. A capstone keeps the name (its own name shows as a subtitle)
   // but can change the text and tags.
   get name() { return this.def.name; }
+  /**
+   * A behavior key (attack, update, animate, cooldown, magazine, castPose, onAllyDown, onAllyDied,
+   * onEnemyKilled, onHurt): the capstone's own if it defines one, otherwise the unit's.
+   */
+  hook(key) { const c = this.capstone; return c && key in c ? c[key] : this.def[key]; }
+  get magazine() { return this.hook('magazine'); }
   get ability() { return this.capstone?.ability ?? this.def.ability; }
   get description() { return this.capstone?.description ?? this.def.description; }
   /** Base tags plus any a capstone adds, minus any it removes. Synergy counts use these. */
@@ -117,9 +123,10 @@ export class Unit {
   }
   cooldown(base) { return base / Math.max(0.2, 1 + this.attackSpeed()); }
   range(base) { return base === Infinity ? base : base * (1 + this.mods.range); }
-  reloadTime() { return this.def.magazine.reloadSeconds * Math.max(0.05, 1 + (this.hasTag('ballistic') ? this.mods.ballisticReload : 0)); }
+  reloadTime(seconds = this.magazine.reloadSeconds) { return seconds * Math.max(0.05, 1 + (this.hasTag('ballistic') ? this.mods.ballisticReload : 0)); }
 
-  takeDamage(raw, { ignoreInvuln = false, fromEnemy = true } = {}) {
+  /** source: the enemy that dealt it, if any (for capstones that retaliate). */
+  takeDamage(raw, { ignoreInvuln = false, fromEnemy = true, source = null } = {}) {
     if (!this.alive || (!ignoreInvuln && this.invuln > 0) || this.g.godMode) return;
     let dmg = raw * Math.max(0, 1 + this.buffTotal('vulnerability'));
     // Flat defense (the unit's own plus the shop's), but never below MIN_HIT.
@@ -128,6 +135,7 @@ export class Unit {
     if (fromEnemy) { this.invuln = UNIT_INVULN; this.flash = 0.15; }
     if (fromEnemy && this.mods.hitResetsCooldown) { this.timer = 0; this.reloadLeft = Math.min(this.reloadLeft, 0.001); }
     if (this.hp <= 0) this.g.party.onUnitDown(this);
+    if (fromEnemy && this.alive) this.hook('onHurt')?.(this, dmg, source, this.g.combat);
   }
 
   cleanse() {
@@ -158,20 +166,23 @@ export class Unit {
     if (this.mods.regenPerMinute) k.heal(this, this.mods.regenPerMinute / 60 * dt, { silent: true });
     if (!this.alive) return;
 
-    // Attack loop: def.update for fully custom units, else cooldown + optional magazine.
-    if (this.def.update) this.def.update(this, k, dt);
-    if (this.def.attack) {
-      const mag = this.def.magazine;
+    // Attack loop: update for fully custom units (or extra attacks), else cooldown + optional
+    // magazine. A capstone can replace any of these (see hook()); cooldown may be a function.
+    this.hook('update')?.(this, k, dt);
+    const attack = this.hook('attack');
+    if (attack) {
+      const mag = this.magazine;
       if (mag && this.reloadLeft > 0) {
         this.reloadLeft -= dt;
         if (this.reloadLeft <= 0) this.ammo = mag.size;
       } else {
         this.timer -= dt;
         if (this.timer <= 0) {
-          const fired = this.def.attack(this, k);
+          const fired = attack(this, k);
           if (fired) {
-            this.timer = this.cooldown(this.def.cooldown);
-            if (this.def.castPose !== false) this.model.castTime = 0.25;
+            const cd = this.hook('cooldown');
+            this.timer = this.cooldown(typeof cd === 'function' ? cd(this, k) : cd);
+            if (this.hook('castPose') !== false) this.model.castTime = 0.25;
             if (mag && --this.ammo <= 0) this.reloadLeft = this.reloadTime();
           } else this.timer = 0.08;
         }
@@ -190,7 +201,7 @@ export class Unit {
     m.group.rotation.y += d * Math.min(1, dt * 12);
     m.update(dt, moving, this.g.party.speed, this.def.hover ?? 0);
     m.setFlash(this.g.party.hurtColor, this.flash > 0 ? 0.8 : 0);
-    this.def.animate?.(this, dt);
+    this.hook('animate')?.(this, dt);
   }
 
   struggle(dt, k) {
@@ -257,7 +268,12 @@ export class Party {
     return [ox * c - oy * s, ox * s + oy * c];
   }
 
-  get speed() { return PARTY_SPEED * (1 + this.mods.moveSpeed); }
+  /** Capstones can add party move speed while their unit lives (`partyMoveSpeed`). */
+  get speed() {
+    let bonus = this.mods.moveSpeed;
+    for (const u of this.units) bonus += u.capstone?.partyMoveSpeed ?? 0;
+    return PARTY_SPEED * (1 + bonus);
+  }
   get x() { return this.leader.x; }
   get y() { return this.leader.y; }
   get alive() { return this.units.length > 0; }
@@ -298,6 +314,7 @@ export class Party {
     unit.capstone = capstone;
     unit.stats.capstone = capstone.name; // run stats remember it after the unit falls
     unit.buildModel();
+    if (capstone.magazine) { unit.ammo = capstone.magazine.size; unit.reloadLeft = 0; }
     capstone.apply?.(unit, this.g.combat);
     this.recount();
     unit.statsChanged();
@@ -317,15 +334,26 @@ export class Party {
     for (const u of this.units) u.hp = Math.min(u.hp, u.maxHp * this.mods.overhealCap);
   }
 
-  /** A unit hit 0 HP: allies may save it (Guardian Angel), otherwise it dies. */
+  /**
+   * A unit hit 0 HP: a blessing on it (Guardian Angel's Beneficent capstone) or an ally may save
+   * it, otherwise it dies.
+   */
   onUnitDown(unit) {
     if (!unit.alive) return;
-    for (const u of this.units) if (u.def.onAllyDown?.(u, unit, this.g.combat) && unit.hp > 0) return;
+    const k = this.g.combat;
+    const blessing = unit.buffs.find(b => b.stat === 'blessing');
+    if (blessing) {
+      unit.buffs = unit.buffs.filter(b => b !== blessing);
+      unit.statsChanged();
+      blessing.revive(unit, k);
+      if (unit.hp > 0) return;
+    }
+    for (const u of this.units) if (u.hook('onAllyDown')?.(u, unit, k) && unit.hp > 0) return;
     unit.alive = false;
     this.fallen.push({ name: unit.name, level: unit.level });
     this.g.fx.ring(unit.x, unit.y, 1.4, this.hurtColor, 0.6);
     this.removeUnit(unit);
-    for (const u of this.units) u.def.onAllyDied?.(u, unit, this.g.combat);
+    for (const u of this.units) u.hook('onAllyDied')?.(u, unit, this.g.combat);
     if (!this.units.length) this.g.onPartyWiped();
   }
 

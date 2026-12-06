@@ -28,6 +28,7 @@
     "drop.blackHole":  { "okhsl": [290, 0.70, 0.60] },
     "drop.energy":     { "okhsl": [125, 0.85, 0.75] },
     "drop.badge":      { "okhsl": [85, 0.75, 0.78] },
+    "drop.mushroom":   { "okhsl": [140, 0.70, 0.62] },
     "gold":            { "okhsl": [80, 0.75, 0.72] },
     "drop.glow":       { "okhsl": [95, 0.30, 0.92] },
 
@@ -39,6 +40,7 @@
     "fx.chill":        { "okhsl": [225, 0.45, 0.86] },
     "fx.charm":        { "okhsl": [340, 0.50, 0.75] },
     "fx.holy":         { "okhsl": [90, 0.45, 0.93] },
+    "fx.holyFire":     { "okhsl": [95, 0.60, 0.90] },
     "fx.arcane":       { "okhsl": [300, 0.45, 0.70] },
     "fx.heal":         { "okhsl": [150, 0.50, 0.78] },
     "fx.buff":         { "okhsl": [85, 0.40, 0.80] },

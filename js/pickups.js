@@ -217,6 +217,20 @@ const MODELS = {
       part(new THREE.CylinderGeometry(0.11, 0.14, 0.05, 10), dark, 0, 0.385),
     ];
   },
+  mushroom(part, color, dark) {
+    const spot = new THREE.Color(0xf2f0e6), stem = new THREE.Color(0xe8e0c8);
+    const out = [
+      part(new THREE.CylinderGeometry(0.09, 0.11, 0.2, 8), stem, 0, 0.1),
+      part(new THREE.SphereGeometry(0.26, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), color, 0, 0.17, [1, 0.8, 1]),
+    ];
+    for (let i = 0; i < 5; i++) {
+      const a = i / 5 * Math.PI * 2;
+      out.push(part(new THREE.SphereGeometry(0.055, 6, 4), spot, Math.cos(a) * 0.17, 0.27, [1, 0.6, 1]));
+      out[out.length - 1].position.z = Math.sin(a) * 0.17;
+    }
+    out.push(part(new THREE.SphereGeometry(0.06, 6, 4), spot, 0, 0.375, [1, 0.5, 1]));
+    return out;
+  },
   badge(part, color) {
     const shape = new THREE.Shape();
     for (let i = 0; i < 12; i++) {
@@ -235,6 +249,8 @@ export function describePickup(def) {
     switch (e.type) {
       case 'heal': return `Heals your most hurt unit ${e.amount} HP.`;
       case 'healPercent': return `Heals your most hurt unit ${Math.round(e.percent * 100)}% of its max HP.`;
+      case 'healParty': return `Heals every unit ${e.amount} HP.`;
+      case 'healPartyPercent': return `Heals every unit ${Math.round(e.percent * 100)}% of its max HP.`;
       case 'buff': return `+${Math.round(e.value * 100)}% ${e.stat === 'attackSpeed' ? 'attack speed' : e.stat} for the party, ${e.durationSeconds}s.`;
       case 'collectAll': return 'Pulls every XP gem, coin and item on the map to you, except other Black Holes.';
       default: return '';
@@ -283,10 +299,33 @@ export class Drops {
     return { group, spinner };
   }
 
-  /** Rolls the drop table for a dead enemy (Item Drop Chance and Enemy Strength raise the chance). */
+  /**
+   * The pickup an id actually becomes: with a Mushroom-Loving Red Plumber in the party, healing
+   * items turn into green mushrooms that heal every unit by the same amount. Returns { id, def }.
+   */
+  resolve(id) {
+    const def = this.defs.pickups[id];
+    const heals = def?.effects?.some(e => e.type === 'heal' || e.type === 'healPercent');
+    if (!heals || !this.g.party?.units.some(u => u.capstone?.mushrooms)) return { id, def };
+    const mid = `mushroom:${id}`;
+    this.mushrooms ??= {};
+    this.mushrooms[mid] ??= {
+      name: 'Green Mushroom', model: 'mushroom', color: 'drop.mushroom',
+      effects: def.effects.map(e => e.type === 'heal' ? { type: 'healParty', amount: e.amount }
+        : e.type === 'healPercent' ? { type: 'healPartyPercent', percent: e.percent } : e),
+    };
+    return { id: mid, def: this.mushrooms[mid] };
+  }
+
+  /**
+   * Rolls the drop table for a dead enemy (Item Drop Chance, Enemy Strength and capstones with
+   * `dropChance` raise the chance).
+   */
   onEnemyKilled(e) {
     const s = this.g.shopBonus;
-    const chance = (e.def.dropChance ?? 0) * (1 + s.dropChance + this.g.enemyBonus.rewards);
+    let capBonus = 0;
+    for (const u of this.g.party.units) capBonus += u.capstone?.dropChance ?? 0;
+    const chance = (e.def.dropChance ?? 0) * (1 + s.dropChance + this.g.enemyBonus.rewards + capBonus);
     if (!chance || this.g.rng() >= chance) return;
     let rolls = 1, made = 0;
     const max = this.defs.maxPerKill ?? 8;
@@ -306,7 +345,8 @@ export class Drops {
   }
 
   spawn(id, x, y, index = 0) {
-    const def = this.defs.pickups[id];
+    let def;
+    ({ id, def } = this.resolve(id));
     if (!def || this.list.length >= (this.defs.maxOnMap ?? 80)) return;
     // Extra drops from one kill fan out so they don't stack on one spot.
     const o = { id, def, x, y, flying: false, flyTime: 0, dead: false, phase: this.g.rng() * 6 };
@@ -349,6 +389,8 @@ export class Drops {
         // Healing drops go to the most hurt unit.
         case 'heal': { const u = pl.mostHurt(); if (u) g.combat.heal(u, e.amount); lines.push(`+${e.amount} HP`); break; }
         case 'healPercent': { const u = pl.mostHurt(); if (u) g.combat.heal(u, u.maxHp * e.percent); break; }
+        case 'healParty': { for (const u of pl.units) g.combat.heal(u, e.amount); lines.push(`+${e.amount} HP to everyone`); break; }
+        case 'healPartyPercent': { for (const u of pl.units) g.combat.heal(u, u.maxHp * e.percent); break; }
         // Buff drops affect the whole party.
         case 'buff':
           g.addPartyBuff({ key: `drop:${id}:${e.stat}`, stat: e.stat, value: e.value, duration: e.durationSeconds });

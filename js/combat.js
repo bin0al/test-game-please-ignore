@@ -5,6 +5,7 @@
 // Every hit carries `src` = { unit } (the unit that caused it, or null). Tag synergies are read
 // from g.party.mods (see tags.js).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Demolitionist 4-tag split: each of the 5 blasts has this fraction of the radius. At 0.6 the
 // scattered blasts cover about 15% more ground than the original, with some overlap and gaps.
@@ -26,6 +27,8 @@ const SHAPES = {
   glyph:   () => new THREE.BoxGeometry(0.26, 0.26, 0.03),
   rock:    () => new THREE.DodecahedronGeometry(0.5),
   shell:   () => new THREE.CapsuleGeometry(0.1, 0.22, 2, 6).rotateZ(Math.PI / 2),
+  // Head along z (across the flight path) so it tumbles end over end with spin.
+  hammer:  () => mergeGeometries([new THREE.BoxGeometry(0.4, 0.05, 0.05).translate(-0.1, 0, 0), new THREE.BoxGeometry(0.14, 0.14, 0.3).translate(0.12, 0, 0)]),
 };
 
 /** Adds to a unit's run stats (damage, enabled, healing). */
@@ -36,6 +39,7 @@ export class Combat {
     this.g = g;
     this.projectiles = [];
     this.zones = [];
+    this.timers = [];
     this.meshes = {};
     for (const [shape, make] of Object.entries(SHAPES)) {
       const mesh = new THREE.InstancedMesh(make(), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x333333, flatShading: true }), MAX_PROJECTILES);
@@ -47,10 +51,11 @@ export class Combat {
       this.meshes[shape] = mesh;
     }
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion(); this._s = new THREE.Vector3(); this._p = new THREE.Vector3();
-    this._yAxis = new THREE.Vector3(0, 1, 0); this._xAxis = new THREE.Vector3(1, 0, 0);
+    this._yAxis = new THREE.Vector3(0, 1, 0); this._xAxis = new THREE.Vector3(1, 0, 0); this._zAxis = new THREE.Vector3(0, 0, 1);
     this.colors = {
       burn: g.data.color('fx.fire').three, poison: g.data.color('fx.poison').three, chill: g.data.color('fx.chill').three,
       lightning: g.data.color('fx.lightning').three, heal: g.data.color('fx.heal').three, buff: g.data.color('fx.buff').three,
+      holyFire: g.data.color('fx.holyFire').three,
     };
   }
 
@@ -59,7 +64,12 @@ export class Combat {
   update(dt) {
     this.updateProjectiles(dt);
     this.updateZones(dt);
+    for (const t of this.timers) if ((t.left -= dt) <= 0) t.fn();
+    this.timers = this.timers.filter(t => t.left > 0);
   }
+
+  /** Runs fn after `seconds` of game time (for staged effects, like a wave of circles). */
+  later(seconds, fn) { this.timers.push({ left: seconds, fn }); }
 
   // ---------- Targeting ----------
 
@@ -108,7 +118,7 @@ export class Combat {
     return best;
   }
 
-  hasDot(e) { return e.dots.burn || e.dots.poison; }
+  hasDot(e) { return e.dots.burn || e.dots.poison || e.holyFire?.length; }
 
   // ---------- Damage ----------
 
@@ -179,6 +189,24 @@ export class Combat {
     cur.src = src;
   }
 
+  /**
+   * Holy fire: a burn that stacks instead of refreshing (each application is its own stack with its
+   * own timer). It counts as a DoT for every DoT synergy, separate from (and stacking with) normal
+   * burns. Shown on enemies in white-yellow.
+   */
+  applyHolyFire(e, dps, duration, src) {
+    if (e.dead) return;
+    const m = this.mods;
+    (e.holyFire ??= []).push({ dps: dps * (1 + m.dotDamage), remaining: duration * (1 + m.dotDuration), tick: DOT_TICK, src });
+  }
+
+  /** Shoves an enemy `distance` tiles along `angle` over about 0.2s (bosses a third as far). */
+  knockback(e, angle, distance) {
+    if (e.dead) return;
+    const d = e.def.boss ? distance / 3 : distance, v = d / 0.2 * 2; // speed decays linearly to 0 over 0.2s
+    e.knock = { vx: Math.cos(angle) * v, vy: Math.sin(angle) * v, left: 0.2 };
+  }
+
   /** via: an enchanter whose frost caused this, credited with the extra damage chill adds. */
   chill(e, duration = 2.5, via = null) {
     if (e.dead) return;
@@ -200,7 +228,19 @@ export class Combat {
       while (d.tick <= 0 && !e.dead) { d.tick += interval; this.hit(e, d.dps * DOT_TICK, d.src, { isDot: true }); }
       if (d.remaining <= 0) e.dots[kind] = null;
     }
+    if (e.holyFire?.length) {
+      for (const d of e.holyFire) {
+        d.remaining -= dt; d.tick -= dt;
+        while (d.tick <= 0 && !e.dead) { d.tick += interval; this.hit(e, d.dps * DOT_TICK, d.src, { isDot: true }); }
+      }
+      e.holyFire = e.holyFire.filter(d => d.remaining > 0);
+    }
     if (e.dead) return;
+    if (e.knock) {
+      const k = e.knock, f = Math.max(0, k.left / 0.2);
+      e.x += k.vx * f * dt; e.y += k.vy * f * dt;
+      if ((k.left -= dt) <= 0) e.knock = null;
+    }
     if (e.chill && (e.chill.remaining -= dt) <= 0) e.chill = null;
     for (const k of ['paralyzed', 'haste', 'empower', 'taunt', 'charm', 'fear']) if (e[k] > 0) e[k] -= dt;
     const slow = e.chill ? Math.min(0.8, e.chill.stacks * (0.25 + m.chillSlow)) : 0;
@@ -287,7 +327,7 @@ export class Combat {
 
   /**
    * spec: { x, y, angle, speed, life, hitRadius, shape, color, scale, pierce (Infinity ok),
-   *   ignoreWalls, rehitSeconds, height, spin, steer(p, dt), onHit(p, e), onEnd(p, reason),
+   *   ignoreWalls, rehitSeconds, height, spin, tumble (spin end over end), steer(p, dt), onHit(p, e), onEnd(p, reason),
    *   lob: { x, y, seconds, peak } (arcs to a point; no collisions; onEnd(p, 'land')) }
    */
   projectile(spec) {
@@ -348,7 +388,7 @@ export class Combat {
       const mesh = this.meshes[p.shape] ?? this.meshes.orb;
       if (mesh.count >= MAX_PROJECTILES) continue;
       this._q.setFromAxisAngle(this._yAxis, -p.angle);
-      if (p.spin) this._q.multiply(this._q2.setFromAxisAngle(p.shape === 'ring' ? this._yAxis : this._xAxis, t * p.spin));
+      if (p.spin) this._q.multiply(this._q2.setFromAxisAngle(p.shape === 'ring' ? this._yAxis : p.tumble ? this._zAxis : this._xAxis, t * p.spin));
       this._p.set(p.x, p.height, p.y);
       this._s.setScalar(p.scale);
       this._m.compose(this._p, this._q, this._s);
