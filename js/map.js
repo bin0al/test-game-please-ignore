@@ -24,6 +24,9 @@ const hex = (r, g, b) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0'
 
 // Shown for colors missing from the legend: a plain wall.
 const UNKNOWN_TILE = { walkable: false, height: 1 };
+// Transparent pixels: nothing there. Not walkable, no floor or wall drawn, and shots fly over it,
+// so a room's edge can be any shape instead of a hard grid edge.
+export const VOID_TILE = { walkable: false, void: true };
 
 export class TileMap {
   /** Reads a level's map block: `image` is a PNG, one pixel per tile, read through `legend` -> `tiles`. */
@@ -37,6 +40,7 @@ export class TileMap {
     const legend = Object.fromEntries(Object.entries(spec.legend).map(([k, v]) => [k.toLowerCase(), v]));
     const w = img.width, h = img.height, cells = new Array(w * h), unknown = new Set();
     for (let i = 0; i < w * h; i++) {
+      if (px[i * 4 + 3] < 128) { cells[i] = VOID_TILE; continue; }
       const c = hex(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
       const tile = spec.tiles[legend[c]];
       if (!tile) unknown.add(c);
@@ -48,7 +52,7 @@ export class TileMap {
 
   /**
    * grid: { w, h, cells: tile defs row by row, wrap }. A tile def is { walkable, height,
-   * playerStart, marker }: `marker` names a spot list in `this.markers` (tile centers), for
+   * playerStart, marker, void }: `void` is empty space (see VOID_TILE); `marker` names a spot list in `this.markers` (tile centers), for
    * modes to place things (enemy spawns, chests, bosses, exits).
    */
   constructor(grid, data) {
@@ -57,12 +61,14 @@ export class TileMap {
     this.wrap = !!grid.wrap;
     this.solid = new Uint8Array(w * h);
     this.heights = new Float32Array(w * h);
+    this.voids = new Uint8Array(w * h);
     this.start = { x: w / 2, y: h / 2 };
     this.markers = {};
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, tile = cells[i];
       this.solid[i] = tile.walkable ? 0 : 1;
-      this.heights[i] = tile.walkable ? 0 : (tile.height ?? 1);
+      this.voids[i] = tile.void ? 1 : 0;
+      this.heights[i] = tile.walkable || tile.void ? 0 : (tile.height ?? 1);
       if (tile.playerStart) this.start = { x: x + 0.5, y: y + 0.5 };
       if (tile.marker) (this.markers[tile.marker] ??= []).push({ x: x + 0.5, y: y + 0.5 });
     }
@@ -84,6 +90,9 @@ export class TileMap {
 
   isSolid(tx, ty) { const i = this.index(tx, ty); return i < 0 || this.solid[i] === 1; }
   isSolidAt(x, y) { return this.isSolid(Math.floor(x), Math.floor(y)); }
+
+  /** Do shots stop here? Walls yes; void and past a non-wrapping map's edge no (shots expire on their own). */
+  blocksShotAt(x, y) { const i = this.index(Math.floor(x), Math.floor(y)); return i >= 0 && this.solid[i] === 1 && !this.voids[i]; }
 
   /**
    * Wrapping maps: moves each thing in `lists` by whole map sizes to the copy nearest (cx, cy),
@@ -193,26 +202,26 @@ export class TileMap {
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
       const c = (x + y) % 2 ? a : b;
       const i = ((this.h - 1 - y) * this.w + x) * 4;
-      tex[i] = c[0] * 255; tex[i + 1] = c[1] * 255; tex[i + 2] = c[2] * 255; tex[i + 3] = 255;
+      tex[i] = c[0] * 255; tex[i + 1] = c[1] * 255; tex[i + 2] = c[2] * 255; tex[i + 3] = this.voids[y * this.w + x] ? 0 : 255;
     }
     const texture = new THREE.DataTexture(tex, this.w, this.h);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.magFilter = THREE.NearestFilter;
     texture.needsUpdate = true;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(this.w, this.h), new THREE.MeshLambertMaterial({ map: texture }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(this.w, this.h), new THREE.MeshLambertMaterial({ map: texture, alphaTest: 0.5 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(this.w / 2, 0, this.h / 2);
     group.add(floor);
 
     let n = 0;
-    for (let i = 0; i < this.solid.length; i++) n += this.solid[i];
+    for (let i = 0; i < this.solid.length; i++) n += this.solid[i] && !this.voids[i] ? 1 : 0;
     if (n) {
       const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: color('wall').three }), n);
       const m = new THREE.Matrix4();
       let k = 0;
       for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
         const i = y * this.w + x;
-        if (!this.solid[i]) continue;
+        if (!this.solid[i] || this.voids[i]) continue;
         const hgt = this.heights[i];
         m.makeScale(1, hgt, 1).setPosition(x + 0.5, hgt / 2, y + 0.5);
         walls.setMatrixAt(k++, m);

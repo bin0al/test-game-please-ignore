@@ -1,7 +1,25 @@
 # Maps, modes and run rules: technical plan
 
 Status: groundwork in place (see "Done"); the rest is a plan to refine once the design details
-are settled. Open questions are at the end.
+are settled. Travis's decisions so far are under "Decisions"; open questions are at the end.
+
+## Decisions (2026-12-06)
+- **Rooms:** any size and shape, joined at connection points. Transparent pixels are not part of
+  the room and are ignored when checking whether rooms overlap, so rooms can interlock and the
+  map doesn't read as a grid. Generation: lay out a critical path from the entrance to the
+  objective, then branch rooms off it to fill out the floor. Unused connection points need a
+  fallback so they never end as a hard edge into the void.
+- **Rotate and mirror:** allowed by default; individual rooms can forbid it (directional themes,
+  puzzle rooms where chirality matters). Water is drawn still, so rivers don't need a direction.
+- **Waves:** the next wave starts from a menu prompt, so the mode doesn't depend on anything
+  placed on the map. NPC prices name their currency: run gold by default, global (banked) gold
+  for rare permanent items or unlocks, or a mode-specific currency (boss tokens in dungeons).
+- **Saves:** checkpoint-only: between waves, at floor start, and in explicit checkpoint rooms
+  (for long or hand-built dungeons).
+- **Challenges:** a menu of presets. The rule settings are for content development; a limited
+  risk/reward modifier picker (like dread modifiers in Into the Restless Ruins) may come much later.
+- **Levels stay bundled** (map + mode + rules) for now; picking map and mode separately may open
+  up once the modes settle.
 
 ## The three layers
 
@@ -36,6 +54,11 @@ don't need it, and it lets an unenclosed map mean "invisible boundary" instead o
 wrap. A wrapping map should be at least ~64 tiles each way, or the party sees its own copy and
 off-screen spawns land in view (the test map `field` is 72x72).
 
+### Void (done)
+Transparent pixels (alpha below 50%) are void: not walkable, no floor or wall drawn, and shots
+fly over them (they stop only at real walls). This lets rooms have any outline. In code it's
+`VOID_TILE` in `js/map.js`, and grid-built maps can use it directly.
+
 ### Markers (done)
 Any tile type can carry `"marker": "<name>"`; the map collects those tile centers into
 `map.markers[name]` (`map.randomMarker(name, rng)` picks one). Modes use them for enemy spawn
@@ -43,26 +66,47 @@ points, chests, boss arenas, exits and so on. Survival doesn't use any yet.
 
 ### Procedurally built maps from rooms (planned)
 `TileMap` is already built from a plain grid (`new TileMap({ w, h, cells, wrap }, data)`), so a
-generator only has to produce that grid plus markers. Proposed pieces:
+generator only has to produce that grid (void where no room is) plus markers.
 
 - **Room files:** `data/rooms/<set>/<room>.png` plus one JSON per room set (a biome) with the
-  shared legend and tiles, and per room: weight, tags (`start`, `exit`, `boss`, `treasure`,
-  `corridor`), min/max count per floor, and whether it may be rotated or mirrored.
-- **Connectors:** a run of connector-colored pixels on a room's outer edge. The legend maps that
-  color to a connector key (`door`, `river`, `wideHall`); the run length is its width; the edge
-  it sits on is its facing. Two connectors fit when key and width match and they face each other.
-  This covers "keyed by size" and the water case (a `river` connector only meets another
-  `river`, so both sides bring their own banks). Unused connectors are sealed with the tile the
-  legend names as the connector's `closed` tile.
-- **Joints (optional):** small transition pieces (a gate, a bridge, a landmark) that the
-  generator can drop between two connectors, for smoother transitions.
-- **Generator:** seeded (`subRng(run seed, 'map')`), grows a room graph from a start room by
-  matching open connectors, rejects overlaps on an occupancy grid, then enforces structure: exit
-  at least N rooms from the start, one boss room, a quota of treasure rooms, a room-count range.
-  Retries with the next seed step on failure. Output: grid, markers, and a room list (bounds,
-  room id, tags) that modes can use for room activation, a minimap or fog.
+  shared legend and tiles, and per room: weight, tags (`entrance`, `objective`, `boss`,
+  `treasure`, `checkpoint`, `filler`), min/max count per floor, and `transform: false` to forbid
+  rotating and mirroring.
+- **Footprint:** a room's footprint is its non-transparent pixels. Two placed rooms overlap only
+  if their footprints share a tile (optionally with a margin of a tile or two, so walls don't
+  touch awkwardly). Bounding boxes are just a quick first check.
+- **Connection points:** a run of connector-colored pixels on the room's footprint edge. The
+  legend maps that color to a connector key (`door`, `river`, `wideHall`); the run length is its
+  width; its facing is the direction toward the void next to it (so connectors can sit on
+  diagonal or ragged edges, not only the image border). Two connectors fit when key and width
+  match and they face each other. Rotation and mirroring transform connector positions and
+  facings with the room; with rotation limited to 90° steps, facings stay one of four directions.
+  Open question: whether diagonal facings are needed.
+- **Unused connection points:** each connector key names what happens when nothing attaches,
+  chosen per key in the room set: `fill` (paint the connector's tiles with a tile, such as a wall
+  or rubble), `cap` (place a small cap piece from the room set, such as a dead-end alcove, a
+  collapsed doorway or a pond, which is itself a mini-room with one connector), or `fade` (let
+  the floor taper off into void with a low wall or edge decoration). Caps keep the "no hard edge
+  into the void" promise without hand-fixing every room.
+- **Joints (optional):** small transition pieces (gate, bridge, landmark) that the generator can
+  place between two matching connectors, for smoother or more memorable transitions.
+- **Generator, critical path first:** seeded from `subRng(run seed, 'map')`.
+  1. Place the entrance room.
+  2. Grow a critical path of N rooms (a range per floor) toward the objective: at each step pick
+     an open connector on the newest room, a fitting room and transform, and keep it if its
+     footprint doesn't overlap. Backtrack a step on dead ends.
+  3. Place the objective room (exit, boss, or both) at the end. Checkpoint rooms can be required
+     every K rooms along the path for long floors.
+  4. Branch side rooms off the path's open connectors (treasure, filler) until a room count or
+     area budget is met, with limits on branch depth.
+  5. Close every unused connector by its rule (fill, cap, fade).
+  6. Paint everything into one grid; collect markers; keep the room list (bounds, footprint,
+     room id, tags, path index) for room activation, checkpoints, a minimap or fog.
+  If any step fails after a few tries, restart from the next seed step.
+- **Hand-built floors:** a single big PNG (a static map) can also carry checkpoint and objective
+  markers, so hand-designed dungeons use the same mode.
 - **Rendering:** per-tile floor colors (tiles get a `floor` palette color instead of the
-  checker), and code-built props for decorative tiles (rocks, trees, water planes).
+  checker), and code-built props for decorative tiles (rocks, trees, still water).
 - **Pathfinding on big floors:** the BFS flow field covers the whole map each time the party
   changes tile. Fine up to a few hundred tiles square; past that, limit it to a radius around the
   party.
@@ -93,7 +137,8 @@ The existing mode, moved out of `game.js`/`enemies.js`. Added: timed `events`
 transitions already work through each spawn's `fromSecond`/`toSecond` window.
 
 ### Waves (planned)
-A state machine inside the mode: `announce → fight → cleared → intermission → ready → next`.
+A state machine inside the mode: `announce → fight → cleared → intermission → ready prompt → next`.
+The ready prompt is a menu ("Wave 4 · Begin"), so waves work on any map with no special objects.
 
 ```json
 "mode": {
@@ -105,16 +150,21 @@ A state machine inside the mode: `announce → fight → cleared → intermissio
     { "groups": [ { "enemy": "monolith", "count": 1 } ], "after": "victory", "announce": "Final wave" }
   ],
   "intermissions": [
-    { "event": "merchant", "weight": 2 },
+    { "event": "merchant", "weight": 2, "stock": "basicMerchant" },
     { "event": "lootPile", "weight": 3 },
     { "event": "ambush",   "weight": 1 }
   ]
 }
 ```
 
-New systems it needs: **interactables** (things on the map the party walks up to and confirms:
-an NPC, a ready bell, a chest), a confirm input during play (A / E / tap the object), and a way
-to point the player at stragglers (the drop arrows already do this for items).
+New systems it needs:
+- **Intermission events** as small modules (`merchant`, `lootPile`, `ambush`, ...), picked from
+  a weighted pool or named per wave.
+- **Shops/NPCs:** a merchant's stock lists items with a price and a currency. Currencies:
+  `runGold` (this run's gold; spending it lowers what you bank), `gold` (banked gold, for rare
+  permanent items or unlocks), and named run currencies a mode can award (`bossTokens`). The run
+  keeps a `currencies` map, so new ones need no engine change; the HUD shows the ones the mode uses.
+- A way to point at stragglers when the fight drags (the drop arrows already do this for items).
 
 ### Dungeon crawl (planned)
 Built on the room generator. Instead of a stream of off-screen spawns, rooms hold their enemies
@@ -126,12 +176,14 @@ New systems: room activation (needs the generator's room list), chests and other
 relics as the main reward, floor transitions (rebuild the map and clear enemies without ending
 the run), probably a minimap.
 
-### Mid-run save (planned, for dungeon crawl)
-Save only at checkpoints (entering a floor, or between waves), never mid-fight, so there's no
+### Mid-run save (planned, for waves and dungeon crawl)
+Save only at checkpoints (between waves, entering a floor, and in checkpoint rooms, which are
+room-set tags or map markers), never mid-fight, so there's no
 need to store enemies, projectiles or effects. A checkpoint stores: level id, run seed, floor or
 wave number, mode state (`mode.serialize()` / `restore()`), time, XP and level, gold this run,
 party units (unit id, level, capstone id, HP, run stats), formation slot, rerolls and banishes
-used, banished cards, favored/banned tags, relics. Units and items are code referenced by stable
+used, banished cards, favored/banned tags, relics, run currencies, and for dungeons which rooms
+are cleared and which chests are open (resuming at a checkpoint room keeps the floor as it was). Units and items are code referenced by stable
 ids, so this is small. The run seed (now in place) lets the map be rebuilt rather than stored.
 Leaving and resuming should be honest about gold: the current "closing the page counts as
 quitting" rule would apply only to modes without checkpoints.
@@ -153,8 +205,11 @@ the normal game. All bonuses add, like every other bonus.
 | `enemy.hp`, `enemy.damage`, `enemy.spawns`, `enemy.rewards` | Added to Enemy Strength / Enemy Spawns (rewards = XP, gold and drop chances) |
 
 Likely next keys: `maxUnitLevel`, starting units or relics, an XP curve override, per-unit stat
-overrides, a drop table override, enemy speed. A challenge list (`data/challenges/*.json`: name,
-level, extra rules, maybe an unlock or reward) can sit on top without engine changes.
+overrides, a drop table override, enemy speed.
+
+**Challenges** will be a menu of presets: `data/challenges/*.json` with a name, description, the
+level it uses and extra rules layered on top (possibly a reward or unlock). Rules are a content
+tool; a later risk/reward modifier picker would expose a curated few, each with a reward bonus.
 
 Known limits: formation grids hold about 37 spots (radius 3), so very large parties stack extra
 units on the middle until the grid grows; the formation editor still sizes formations to the
@@ -168,6 +223,7 @@ shop's party size, and rule-sized parties fill extra units in behind.
 - `js/rules.js` with the keys above, applied to party size, unit pool, start tags, offers,
   rerolls, banishes, choices, party mods, gold and enemy scaling.
 - TileMap built from a grid (any source), `wrap` support, tile markers.
+- Void tiles from transparent pixels (added after the decisions above).
 - Seeded run RNG (`js/rng.js`): `g.seed`, `g.rng`, and `subRng(seed, label)` for separate
   streams (map generation, wave rolls).
 - `data/levels/field.json`: a 72x72 wrapping test map with a timed Monolith event.
@@ -176,35 +232,27 @@ shop's party size, and rule-sized parties fill extra units in behind.
 
 ## Open questions
 Maps and rooms
-1. Room sizes: free sizes joined only by connectors, or multiples of a fixed cell (say 16x16)?
-   Fixed cells make generation, minimaps and "rooms per floor" much simpler; free sizes give more
-   variety.
-2. May rooms be rotated or mirrored by the generator? It multiplies variety, but any
-   directional art (a light source, a river's flow) would have to allow it.
-3. Tile properties beyond wall and floor: water (blocks walking but not projectiles?), slowing
-   ground, hazards, tall versus low walls that block sight or shots. Which matter first?
-4. Dungeon scale: rooms per floor, floors per run, and roughly how long a full run should take.
+1. Tile properties beyond wall, floor and void: water (blocks walking but not shots?), slowing
+   ground, hazards, low walls that block walking but not shots. Which matter first?
+2. Do connection points ever need diagonal facings, or are four directions (with rooms rotated
+   in 90° steps) enough? Free-angle rotation would make tiles stop lining up.
+3. Should the room footprints be allowed to touch, or always keep a gap of void between rooms
+   except at connections?
+4. Dungeon scale: rooms per floor (critical path length and side rooms), floors per run, and
+   roughly how long a full run should take.
 5. Dungeon enemies: only placed in rooms and woken on entry (doors close until cleared?), or a
    slow stream as well so backtracking isn't free?
 
 Waves
-6. Starting the next wave: a menu prompt, or walking up to something on the map (a bell, the
-   NPC) and pressing A? Which button confirms during play on a controller?
-7. NPC purchases: paid with run gold (lowering what you take home), a separate run-only
-   currency, or other costs (HP, XP, a unit)?
-8. Pure "kill everything" waves, or a time limit per wave too? How should stragglers be handled
+6. Pure "kill everything" waves, or a time limit per wave too? How should stragglers be handled
    (arrows, auto-pull, a timer)?
 
 Dungeon and saves
-9. Is checkpoint-only saving (floor start, between waves) acceptable? One suspended run in total,
-   or one per mode?
-10. Relics: should they be designed before dungeon crawl (they look like its main reward)?
+7. One suspended run in total, or one per mode?
+8. Relics: should they be designed before dungeon crawl (they look like its main reward)?
 
 Rules and challenges
-11. How should players reach challenge setups: a Challenges menu of presets, a custom run
-    options screen with toggles, or both? Do challenges reward anything?
-12. How large can "absurdly large" parties get? Past ~37 the formation grid needs to grow.
-13. Should map and mode be picked separately (any map with any mode), or always as a bundled
-    level like now?
-14. Records: survival tracks best time per level. What should waves (wave reached?) and dungeons
+9. Do challenges reward anything (gold multiplier, unlocks, a badge)?
+10. How large can "absurdly large" parties get? Past ~37 the formation grid needs to grow.
+11. Records: survival tracks best time per level. What should waves (wave reached?) and dungeons
     (floor reached? clear time?) record?

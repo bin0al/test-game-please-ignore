@@ -34,6 +34,8 @@ in `docs/maps-and-modes.md`.
 - `map.legend` maps pixel colors to tile ids; `map.tiles` defines them: `walkable`, `height`
   (walls), `playerStart`, and `marker` (a name; the map collects those spots into
   `map.markers[name]` for modes to use). Colors missing from the legend become walls.
+  Transparent pixels are void: empty space with no floor or wall drawn, which the party can't
+  enter but shots fly over, so a map's outline can be any shape.
 - `map.wrap`: `true` makes the map tile endlessly (walk off one edge, come back on the other);
   keep wrapping maps at least ~64 tiles each way. `false` makes the edge an invisible wall.
 - `mode.type` picks the mode in `js/modes/`. **Survival** (`survival`): `durationSeconds`,

@@ -320,7 +320,7 @@ export class Combat {
       const steps = Math.max(1, Math.ceil(Math.hypot(vx, vy) * dt / 0.3));
       for (let s = 0; s < steps && !p.dead; s++) {
         p.x += vx * dt / steps; p.y += vy * dt / steps;
-        if (!p.ignoreWalls && g.map.isSolidAt(p.x, p.y)) { p.dead = true; p.onEnd?.(p, 'wall'); break; }
+        if (!p.ignoreWalls && g.map.blocksShotAt(p.x, p.y)) { p.dead = true; p.onEnd?.(p, 'wall'); break; }
         let struck = null;
         g.enemies.hash.query(p.x, p.y, 1.4, e => {
           if (struck || e.dead) return;
