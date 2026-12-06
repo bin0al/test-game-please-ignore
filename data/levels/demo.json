@@ -13,13 +13,13 @@
     "playerStart": { "walkable": true, "playerStart": true }
   },
   "durationSeconds": 600,
-  "endless": { "allowed": true, "scalingStopsAtDuration": true },
+  "endless": { "allowed": true, "scalingStopsAtDuration": false },
   "enemyHpGrowthPerMinute": 0.12,
   "maxEnemies": 350,
   "spawns": [
-    { "enemy": "drifter",  "fromSecond": 0,   "toSecond": 600, "perSecondStart": 0.7,  "perSecondEnd": 4.0 },
-    { "enemy": "skitter",  "fromSecond": 60,  "toSecond": 600, "perSecondStart": 0.2,  "perSecondEnd": 2.0 },
-    { "enemy": "brick",    "fromSecond": 120, "toSecond": 600, "perSecondStart": 0.1,  "perSecondEnd": 1.2 },
-    { "enemy": "monolith", "fromSecond": 240, "toSecond": 600, "perSecondStart": 0.03, "perSecondEnd": 0.15 }
+    { "enemy": "drifter",  "fromSecond": 0,   "toSecond": 600, "perSecondStart": 0.7,  "perSecondEnd": 4.0, "keepsGrowing": true },
+    { "enemy": "skitter",  "fromSecond": 60,  "toSecond": 600, "perSecondStart": 0.2,  "perSecondEnd": 2.0, "keepsGrowing": true },
+    { "enemy": "brick",    "fromSecond": 120, "toSecond": 600, "perSecondStart": 0.1,  "perSecondEnd": 1.2, "keepsGrowing": true },
+    { "enemy": "monolith", "fromSecond": 240, "toSecond": 600, "perSecondStart": 0.03, "perSecondEnd": 0.15, "keepsGrowing": true }
   ]
 }

@@ -92,7 +92,8 @@ export class Enemies {
     const view = g.viewRadius();
     const t = g.scalingTime();
     for (const s of lvl.spawns) {
-      if (t < s.fromSecond || t > s.toSecond) continue;
+      // keepsGrowing: past toSecond the rate keeps climbing at the same slope (long and endless runs).
+      if (t < s.fromSecond || (t > s.toSecond && !s.keepsGrowing)) continue;
       const k = (t - s.fromSecond) / Math.max(1, s.toSecond - s.fromSecond);
       const rate = (s.perSecondStart + (s.perSecondEnd - s.perSecondStart) * k) * more;
       this.spawnAcc[s.enemy] = (this.spawnAcc[s.enemy] ?? 0) + rate * dt;

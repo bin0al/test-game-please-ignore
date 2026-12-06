@@ -23,8 +23,11 @@ The player recruits units into a party, inspired by the traincar-and-tag system 
 
 ## Gold and the Shop
 Enemies drop gold on their own chance, separate from item drops; piles of gold also fill level-up choices along with ground items once units run out. Gold is kept after every run and spent in the main menu's Shop on permanent upgrades (`data/shop.json`, from `docs/units/shop_details.csv`). Straight stat upgrades are cheap; build-shaping ones (Unit Choices, Party Size) are expensive. For now the economy is fast (about 10 full runs buys everything) so each run feels like a big step; a fuller release would slow it down. Any rank can be sold back for its full price, so no choice is a trap.
+
+## Ending a Run
+Reaching the level's time (10:00) offers a choice: finish, or keep going in endless mode, where enemies keep getting stronger and the same choice comes back every 5 minutes. Finishing sweeps the floor like a free Black Hole (every coin and XP gem), and every level-up still owed becomes a pile of gold worth 25% more than usual, whatever the party looks like. Dying or quitting keeps only 75% of the run's gold (closing the page mid-run counts as quitting), so leaving on your own terms is worth something.
 - **Banish** (charges per run): on the level-up screen, remove an offered unit from the run; its slot gets a new offer.
-- **Tag Banish / Tag Favor:** chosen before the run, after the starting tag. A banished tag's units aren't offered; a favored tag's units are offered twice as often.
+- **Tag Banish / Tag Favor:** chosen before the run, after the starting tag. A banished tag's units aren't offered; a favored tag's units are offered twice as often. A unit with both tags stays available at the normal rate.
 - **Enemy Strength / Enemy Spawns:** opt-in difficulty. Strength raises enemy HP and damage, and XP, gold and item drop rates with it.
 
 Unit and tag source material lives in `docs/units/unit_details.csv` and `docs/units/tag_details.csv`. In those sheets, "Description" is flavor text shown in-game, "Ability (in-game)" is the player-facing summary, "Ability (technical)" is implementation notes only, and "Visual Style" describes the look (blank = designer's choice).

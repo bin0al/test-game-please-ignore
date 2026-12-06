@@ -23,6 +23,8 @@ export class Menu {
    */
   show({ title, subtitle = '', body = '', options, onBack = null, className = '', aside = '', delay = 0, keepIndex = false }) {
     const index = keepIndex ? this.index : 0;
+    // Re-shown in place (shop purchases, toggles): keep the list scrolled where it was.
+    const scroll = keepIndex ? this.root.querySelector('.menu-panel')?.scrollTop ?? 0 : 0;
     this.options = options;
     this.onBack = onBack;
     this.open = true;
@@ -52,6 +54,7 @@ export class Menu {
         else this.confirm();
       });
     });
+    if (scroll) this.root.querySelector('.menu-panel').scrollTop = scroll;
     if (delay) setTimeout(() => this.root.querySelector('.menu-panel')?.classList.remove('locked'), delay * 1000);
     this.select(Math.min(index, options.length - 1));
   }
@@ -107,7 +110,7 @@ export class Menu {
 export const pickerHtml = (label, value, note = '') =>
   `<div class="opt-head"><span class="opt-title">${esc(label)}</span><span class="picker"><i data-adj="-1">◀</i><b>${esc(value)}</b><i data-adj="1">▶</i></span></div>${note ? `<div class="opt-desc">${esc(note)}</div>` : ''}`;
 
-const ENCHANT_LABEL = { fire: 'Fire', frost: 'Frost', poison: 'Poison', bolt: 'Bolt', kabbalist: 'Kabbalah' };
+const ENCHANT_LABEL = { fire: 'Fire', frost: 'Frost', poison: 'Poison', bolt: 'Bolt', kabbalist: 'Gematria' };
 const BUFF_LABEL = { damage: '+Dmg', attackSpeed: '+Spd', vulnerability: 'Vulnerable' };
 const secs = r => (r === Infinity ? '∞' : `${Math.ceil(r)}s`);
 

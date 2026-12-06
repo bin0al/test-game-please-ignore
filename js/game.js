@@ -19,6 +19,9 @@ const LEVELUP_INPUT_DELAY = 0.35; // seconds the level-up menu ignores input aft
 const FAVOR_WEIGHT = 2;           // Tag Favor: favored units are this many times as likely to be offered
 // "Pile of Gold" level-up filler: base + perLevel × the level reached (before Gold Gain).
 const GOLD_OFFER = { base: 15, perLevel: 2 };
+const QUIT_GOLD_KEEP = 0.75;      // dying or quitting keeps this share of the run's gold
+const CASHOUT_LEVEL_BONUS = 1.25; // finishing a run pays leftover level-ups as gold piles × this
+const ENDLESS_EXIT_EVERY = 300;   // seconds between chances to leave an endless run
 
 export class Game {
   constructor(data, renderer, input, dom) {
@@ -30,6 +33,8 @@ export class Game {
     this.save = loadSave();
     this.save.settings = { ...defaultSettings(data), ...this.save.settings };
     this.shopBonus = shopBonus(this.save, data);
+    // Gold from a run the page closed in the middle of counts as quit.
+    if (this.save.unbankedGold) { addGold(this.save, Math.floor(this.save.unbankedGold * QUIT_GOLD_KEEP)); this.save.unbankedGold = 0; writeSave(this.save); }
     this.rng = Math.random;
     this.state = 'title';
     this.godMode = false;
@@ -44,7 +49,7 @@ export class Game {
     applySettings(this);
     addEventListener('resize', () => this.resize());
     // Pause when the window loses focus or the controller drops out.
-    const autoPause = () => { if (this.state === 'playing') this.pause(); this.bankGold(); };
+    const autoPause = () => { if (this.state === 'playing') this.pause(); this.noteUnbankedGold(); };
     addEventListener('blur', autoPause);
     addEventListener('gamepaddisconnected', autoPause);
     document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });
@@ -93,7 +98,7 @@ export class Game {
     this.bannedTag = rank(this.save, 'tagBanish') && setup.banish !== startTag ? setup.banish ?? null : null;
     this.banished = new Set();
     this.banishesLeft = this.shopBonus.banishes;
-    this.runGold = 0; this.goldBanked = 0;
+    this.runGold = 0; this.goldBanked = 0; this.goldLost = 0; this.banked = false; this.recorded = false;
     this.map = this.mapCache ??= await TileMap.load(this.data.level, this.data);
     this.map.flowFrom = -1;
     this.map.buildMeshes(this.scene);
@@ -111,9 +116,11 @@ export class Game {
     this.rerollsUsed = 0;
     this.endless = false;
     this.survived = false;
-    // The starting unit avoids the banished tag when the starting tag allows it.
+    this.nextExit = this.data.level.durationSeconds;
+    // The starting unit avoids the banished tag (unless it also has the favored one) when it can.
     let options = UNITS.filter(u => u.tags.includes(startTag));
-    if (options.some(u => !u.tags.includes(this.bannedTag))) options = options.filter(u => !u.tags.includes(this.bannedTag));
+    const allowed = u => !u.tags.includes(this.bannedTag) || u.tags.includes(this.favoredTag);
+    if (options.some(allowed)) options = options.filter(allowed);
     const first = options[Math.floor(this.rng() * options.length)];
     this.party.recruit(first);
     this.state = 'playing';
@@ -121,10 +128,10 @@ export class Game {
     this.hud.toast(`${first.name} joins the party`);
   }
 
-  /** Clock used for enemy HP growth and spawn rates. In endless mode it can stop at the level's duration. */
+  /** Clock used for enemy HP growth and spawn rates. Past the level's duration it can stop (scalingStopsAtDuration). */
   scalingTime() {
     const lvl = this.data.level;
-    return this.endless && lvl.endless?.scalingStopsAtDuration ? Math.min(this.time, lvl.durationSeconds) : this.time;
+    return lvl.endless?.scalingStopsAtDuration ? Math.min(this.time, lvl.durationSeconds) : this.time;
   }
 
   rerollsLeft() {
@@ -149,10 +156,11 @@ export class Game {
   /** Gold picked up this run (Gold Gain applies). Banked into the save when the run ends or is left. */
   gainGold(v) { this.runGold += v * (1 + this.shopBonus.goldGain); }
 
-  bankGold() {
-    if (!this.party || this.runGold == null) return;
-    const amount = Math.floor(this.runGold) - this.goldBanked;
-    if (amount > 0) { addGold(this.save, amount); this.goldBanked += amount; }
+  /** Notes the run's gold in the save (on focus loss), so closing the page mid-run counts as quitting. */
+  noteUnbankedGold() {
+    if (!this.party || this.banked || this.runGold == null) return;
+    this.save.unbankedGold = Math.floor(this.runGold);
+    writeSave(this.save);
   }
 
   gainXp(v) {
@@ -174,7 +182,7 @@ export class Game {
     for (const u of this.party.units) u.def.onEnemyKilled?.(u, e, this.combat);
   }
 
-  onPartyWiped() { this.endRun(false); }
+  onPartyWiped() { this.endRun(); }
 
   update(dt) {
     const input = this.input;
@@ -194,7 +202,7 @@ export class Game {
     this.drops.update(dt);
     this.fx.update(dt);
 
-    if (!this.endless && this.time >= this.data.level.durationSeconds) { this.endRun(true); return; }
+    if (this.time >= this.nextExit) { this.offerExit(); return; }
     if (this.pendingLevelUps > 0 && this.state === 'playing') this.openLevelUp();
   }
 
@@ -286,7 +294,7 @@ export class Game {
     };
     const options = [];
     if (rank(this.save, 'tagFavor')) options.push(pickTag('favor', 'Favor a tag', 'Its units are offered twice as often.', id => id !== setup.banish));
-    if (rank(this.save, 'tagBanish')) options.push(pickTag('banish', 'Banish a tag', `Its units won't be offered. Can't be your starting tag.`, id => id !== startTag && id !== setup.favor));
+    if (rank(this.save, 'tagBanish')) options.push(pickTag('banish', 'Banish a tag', `Its units won't be offered, except ones that also have your favored tag. Can't be your starting tag.`, id => id !== startTag && id !== setup.favor));
     options.push(
       { html: '<div class="opt-title">Start run</div>', onSelect: () => this.startRun(startTag, { favor: setup.favor ?? null, banish: setup.banish ?? null }) },
       { html: '<div class="opt-title">Back</div>', onSelect: () => this.showTagSelect() },
@@ -348,17 +356,20 @@ export class Game {
     return out;
   }
 
-  goldOfferAmount() { return GOLD_OFFER.base + GOLD_OFFER.perLevel * this.level; }
+  goldOfferAmount(level = this.level) { return GOLD_OFFER.base + GOLD_OFFER.perLevel * level; }
 
   /**
-   * Units first (banished units and the banished tag left out, the favored tag weighted up);
+   * Units first (banished units and the banished tag left out, the favored tag weighted up; a unit
+   * with both the favored and the banished tag stays in at the normal rate);
    * ground items and a pile of gold only fill slots no unit can. `skip`: offer keys already shown.
    */
   offers(n, skip = new Set()) {
     const party = this.party, pool = [];
-    const w = def => (this.favoredTag && def.tags.includes(this.favoredTag) ? FAVOR_WEIGHT : 1);
+    const favored = def => this.favoredTag && def.tags.includes(this.favoredTag);
+    const bannedTag = def => this.bannedTag && def.tags.includes(this.bannedTag);
+    const w = def => (favored(def) && !bannedTag(def) ? FAVOR_WEIGHT : 1);
     const ok = def => !this.banished.has(def.id) && !skip.has(def.id);
-    if (!party.full) for (const def of UNITS) if (!party.has(def.id) && ok(def) && !def.tags.includes(this.bannedTag)) pool.push({ type: 'recruit', def, key: def.id, w: w(def) });
+    if (!party.full) for (const def of UNITS) if (!party.has(def.id) && ok(def) && (!bannedTag(def) || favored(def))) pool.push({ type: 'recruit', def, key: def.id, w: w(def) });
     for (const u of party.units) if (u.level < MAX_LEVEL && ok(u.def)) pool.push({ type: 'level', unit: u, def: u.def, key: u.def.id, w: w(u.def) });
     const offers = this.weightedPick(pool, n);
     if (offers.length < n) {
@@ -506,6 +517,7 @@ export class Game {
 
   pause(keepIndex = false) {
     this.state = 'paused';
+    const quitNote = `Keeps ${Math.floor(this.runGold * QUIT_GOLD_KEEP)} of this run's ${Math.floor(this.runGold)} gold (${Math.round((1 - QUIT_GOLD_KEEP) * 100)}% lost)`;
     this.konami = 0;
     const options = [
       { html: '<div class="opt-title">Resume</div>', onSelect: () => this.resume() },
@@ -513,8 +525,8 @@ export class Game {
     ];
     if (this.save.settings.debugUnlocked) options.push({ html: '<div class="opt-title">Debug</div>', onSelect: () => this.showDebug() });
     options.push(
-      { html: '<div class="opt-title">Restart</div><div class="opt-desc">Gold found so far is kept</div>', onSelect: () => { this.bankGold(); this.startRun(this.startTag, this.runSetup); } },
-      { html: '<div class="opt-title">Quit to main menu</div><div class="opt-desc">Gold found so far is kept</div>', onSelect: () => { this.bankGold(); this.teardown(); this.showMainMenu(); } },
+      { html: `<div class="opt-title">Restart</div><div class="opt-desc">${quitNote}</div>`, onSelect: () => { this.bankGold(QUIT_GOLD_KEEP); this.startRun(this.startTag, this.runSetup); } },
+      { html: `<div class="opt-title">Quit to main menu</div><div class="opt-desc">${quitNote}</div>`, onSelect: () => { this.bankGold(QUIT_GOLD_KEEP); this.teardown(); this.showMainMenu(); } },
     );
     this.menu.show({ title: 'Paused', body: this.partyDetails(), className: 'pause', options, onBack: () => this.resume(), keepIndex });
   }
@@ -600,38 +612,101 @@ export class Game {
     this.scene.background = this.data.color('background').three;
   }
 
-  /** Saves the finished run once. Called when the player leaves the end screen or dies in endless. */
+  /** Saves the finished run's records once. */
   recordRunOnce() {
     if (this.recorded) return;
     this.recorded = true;
     this.save = recordRun(this.save, { levelId: this.data.level.id, startTag: this.startTag, seconds: this.time, kills: this.kills, level: this.level, won: this.survived });
   }
 
-  /** victory = the level's timer ran out (not in endless). */
-  endRun(victory) {
-    this.state = 'gameover';
-    this.recorded = false;
-    if (victory) this.survived = true;
-    else this.recordRunOnce();
-    this.bankGold();
-    const options = [];
-    if (victory && this.data.level.endless?.allowed) {
-      options.push({
-        html: '<div class="opt-title">Keep going</div><div class="opt-desc">Endless mode: enemies stop getting stronger, the run lasts until your party falls.</div>',
-        onSelect: () => { this.endless = true; this.resume(); },
-      });
-    }
-    options.push(
-      { html: '<div class="opt-title">Try again</div><div class="opt-desc">Same starting tag</div>', onSelect: () => { this.recordRunOnce(); this.startRun(this.startTag, this.runSetup); } },
-      { html: '<div class="opt-title">Main menu</div><div class="opt-desc">Spend your gold in the shop</div>', onSelect: () => { this.recordRunOnce(); this.teardown(); this.showMainMenu(); } },
-    );
+  /**
+   * Leaving on purpose: a free Black Hole sweeps every coin and XP gem off the floor, then every
+   * level-up still owed (including ones that sweep earns) is paid out as a pile of gold, with a bonus.
+   */
+  cashOut() {
+    const xp = this.gems.list.reduce((a, gem) => a + gem.value, 0);
+    const coins = this.coins.list.reduce((a, c) => a + c.value, 0);
+    this.gems.list = []; this.coins.list = [];
+    const before = this.runGold;
+    this.gainGold(coins);
+    const floor = this.runGold - before;
+    this.gainXp(xp);
+    const levels = this.pendingLevelUps;
+    let levelGold = 0;
+    for (let i = 0; i < levels; i++) levelGold += this.goldOfferAmount(this.level - levels + 1 + i) * CASHOUT_LEVEL_BONUS;
+    this.pendingLevelUps = 0;
+    const b2 = this.runGold;
+    this.gainGold(levelGold);
+    return { found: before, floor, levels, levelGold: this.runGold - b2 };
+  }
+
+  /** Banks this run's gold into the save, keeping `keep` of it (dying or quitting keeps less). */
+  bankGold(keep = 1) {
+    if (this.banked || this.runGold == null) return;
+    this.banked = true;
+    const total = Math.floor(this.runGold);
+    this.goldBanked = Math.floor(this.runGold * keep);
+    this.goldLost = total - this.goldBanked;
+    this.save.unbankedGold = 0;
+    addGold(this.save, this.goldBanked);
+    writeSave(this.save);
+  }
+
+  /** At the level's end, and every few minutes after in endless: finish now or keep going. */
+  offerExit() {
+    const first = !this.survived;
+    this.survived = true;
+    this.state = 'exit';
+    this.nextExit = this.time + ENDLESS_EXIT_EVERY;
+    const pct = Math.round((1 - QUIT_GOLD_KEEP) * 100), bonus = Math.round((CASHOUT_LEVEL_BONUS - 1) * 100);
+    const options = [{
+      html: `<div class="opt-title">Finish run</div><div class="opt-desc">Collects every coin and XP gem on the floor; leftover level-ups become gold (+${bonus}%).</div>`,
+      onSelect: () => this.finishRun(),
+    }];
+    if (this.data.level.endless?.allowed) options.push({
+      html: `<div class="opt-title">Keep going</div><div class="opt-desc">Enemies keep getting stronger. Next chance to leave at ${formatTime(this.nextExit)}; if your party falls first, ${pct}% of this run's gold is lost.</div>`,
+      onSelect: () => { this.endless = true; this.resume(); },
+    });
     this.menu.show({
-      title: victory ? 'You survived!' : this.survived ? 'Endless run over' : 'Your party fell',
-      subtitle: `${formatTime(this.time)} · level ${this.level} · ${this.kills} kills · <span class="gold-text">+${this.goldBanked} gold</span> (${this.save.gold} total)`,
+      title: first ? 'You survived!' : `${formatTime(this.time)} survived`,
+      subtitle: `${formatTime(this.time)} · level ${this.level} · ${this.kills} kills · <span class="gold-text">${Math.floor(this.runGold)} gold</span> this run`,
       body: this.runStats(),
       className: 'gameover',
       options,
     });
   }
-}
 
+  finishRun() {
+    const c = this.cashOut();
+    this.bankGold(1);
+    this.recordRunOnce();
+    const lines = [[`Found during the run`, c.found]];
+    if (c.floor >= 1) lines.push([`Swept from the floor`, c.floor]);
+    if (c.levels) lines.push([`${c.levels} leftover level${c.levels > 1 ? 's' : ''} cashed out (+${Math.round((CASHOUT_LEVEL_BONUS - 1) * 100)}%)`, c.levelGold]);
+    this.showSummary('Run complete', lines);
+  }
+
+  /** The party fell: the run's gold is banked with the defeat penalty. */
+  endRun() {
+    this.bankGold(QUIT_GOLD_KEEP);
+    this.recordRunOnce();
+    this.showSummary(this.survived ? 'Endless run over' : 'Your party fell', [[`Found during the run`, this.runGold], [`Lost on defeat (${Math.round((1 - QUIT_GOLD_KEEP) * 100)}%)`, -this.goldLost]]);
+  }
+
+  showSummary(title, lines) {
+    this.state = 'gameover';
+    const n = v => (v < 0 ? '−' : '+') + Math.abs(Math.floor(v));
+    const body = `<div class="gold-summary">${lines.map(([label, v]) => `<div><span>${esc(label)}</span><b>${n(v)}</b></div>`).join('')}
+      <div class="total"><span>Gold kept</span><b class="gold-text">+${this.goldBanked}</b></div><p class="opt-desc">${this.save.gold} gold to spend in the shop</p></div>${this.runStats()}`;
+    this.menu.show({
+      title,
+      subtitle: `${formatTime(this.time)} · level ${this.level} · ${this.kills} kills`,
+      body,
+      className: 'gameover',
+      options: [
+        { html: '<div class="opt-title">Try again</div><div class="opt-desc">Same starting tag</div>', onSelect: () => this.startRun(this.startTag, this.runSetup) },
+        { html: '<div class="opt-title">Main menu</div><div class="opt-desc">Spend your gold in the shop</div>', onSelect: () => { this.teardown(); this.showMainMenu(); } },
+      ],
+    });
+  }
+}

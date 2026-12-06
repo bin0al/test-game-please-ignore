@@ -3,7 +3,7 @@ const KEY = 'test-game-please-ignore.save';
 const VERSION = 3;
 
 // gold: unspent gold. shop: upgrade id -> rank bought. runSetup: last tag favor/banish picks.
-const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, totalGold: 0, gold: 0, shop: {}, runSetup: {}, levels: {}, startTags: {}, settings: {} });
+const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, totalGold: 0, gold: 0, unbankedGold: 0, shop: {}, runSetup: {}, levels: {}, startTags: {}, settings: {} });
 
 export function loadSave() {
   try {

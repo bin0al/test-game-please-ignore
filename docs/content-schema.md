@@ -14,7 +14,7 @@ warnings (a note in the corner says how many).
 | `data/enemies.json` | Enemy types, including `dropChance` (0–1, items), `goldChance` (0–1) and `gold` (coin value), and `boss` (shrugs off paralysis and instant kills) |
 | `data/shop.json` | Permanent upgrades: price per rank, bonus per rank |
 | `data/drops.json` | Item drops: the drop table and what each pickup does |
-| `data/levels/<id>.json` | Map image, color legend, tile types, spawn timeline |
+| `data/levels/<id>.json` | Map image, color legend, tile types, spawn timeline (a spawn with `keepsGrowing` keeps ramping up past its `toSecond`; `endless.scalingStopsAtDuration` freezes all scaling at the level's end) |
 | `data/maps/<id>.png` | One pixel per tile, read through the level's legend |
 
 ## Numbers and stacking
@@ -97,7 +97,9 @@ back returns its full price.
 When an enemy dies it rolls `goldChance`; on success it drops a coin worth `gold`. Enemy Strength
 multiplies the chance (past 100% the extra adds to the coin), Gold Gain multiplies what's picked
 up. Coins are pulled in by the pickup range and by Black Holes. Level-up "Pile of Gold" fillers are
-worth 15 + 2 × the level reached (`GOLD_OFFER` in `js/game.js`).
+worth 15 + 2 × the level reached (`GOLD_OFFER` in `js/game.js`). Finishing a run pays every
+leftover level-up as one of those piles × `CASHOUT_LEVEL_BONUS` (1.25); dying or quitting keeps
+`QUIT_GOLD_KEEP` (75%). Endless exits come every `ENDLESS_EXIT_EVERY` seconds (300).
 
 ## XP gems (`game.json` → `gems`)
 

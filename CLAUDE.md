@@ -66,7 +66,9 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 - HP and damage are fractional. All bonuses stack additively:
   `base × (1 + percents) ÷ (1 + attack speed)`.
 - Unit defense is flat and can lower a hit to 0.5 at most. Enemy armor is flat with a minimum of 1 damage for hits above 1.
-- Gold is kept after every run (win, loss or quit) and spent in the shop; refunds return the full price.
+- Gold is spent in the shop; refunds return the full price. Finishing a run (at the level's end, or
+  every 5 minutes in endless) sweeps the floor and cashes leftover levels into gold; dying or
+  quitting keeps 75% of the run's gold.
 - Attack Speed divides cooldowns.
 - Buffs and statuses refresh on reapply by default (`onReapply` can say extend or stack).
 - Maps have interior walls; enemies pathfind with a flow field.
