@@ -3,7 +3,7 @@ const KEY = 'test-game-please-ignore.save';
 const VERSION = 3;
 
 // gold: unspent gold. shop: upgrade id -> rank bought. runSetup: last tag favor/banish picks.
-const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, totalGold: 0, gold: 0, unbankedGold: 0, shop: {}, runSetup: {}, levels: {}, startTags: {}, settings: {} });
+export const fresh = () => ({ version: VERSION, runs: 0, totalKills: 0, totalGold: 0, gold: 0, unbankedGold: 0, shop: {}, runSetup: {}, levels: {}, startTags: {}, settings: {} });
 
 export function loadSave() {
   try {
@@ -25,6 +25,13 @@ function migrate(save) {
 
 export function writeSave(save) {
   try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* storage full or blocked */ }
+}
+
+/** Erases all progress (gold, shop, records, settings) and returns a fresh save. */
+export function resetSave() {
+  const save = fresh();
+  writeSave(save);
+  return save;
 }
 
 /** Banks gold earned in a run (kept whether the run was won, lost or quit). */

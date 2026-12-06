@@ -118,6 +118,7 @@ Smaller values reverse faster; larger values give more room for slow, partial-sp
 
 Hidden: on the pause screen, enter up up down down left right left right B A Start (d-pad and
 B/A/Start on a controller; arrow keys, B, A and Enter or Esc on a keyboard). A Debug entry then
-appears in the pause menu (remembered in the save until hidden again). It has god mode, infinite
+appears in the pause menu for the rest of the browser session (it survives reloads, but closing
+the tab or browser locks it again; it is never stored in the save). It has god mode, infinite
 rerolls, instant level-up, item spawning, recruiting any unit, defeating a unit, clearing enemies,
 +500 gold and skipping time. Mobile has no way in yet.

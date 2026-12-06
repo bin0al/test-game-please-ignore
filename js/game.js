@@ -9,12 +9,18 @@ import { Enemies } from './enemies.js';
 import { Gems, Coins, Drops, describePickup } from './pickups.js';
 import { Fx } from './fx.js';
 import { Menu, Hud, formatTime, esc, pickerHtml } from './ui.js';
-import { loadSave, recordRun, writeSave, addGold } from './save.js';
+import { loadSave, recordRun, writeSave, addGold, resetSave } from './save.js';
 import { shopBonus, rank, nextCost, spent, buy, refund, refundAll, formatBonus } from './shop.js';
 import { SETTINGS, defaultSettings, stepSetting, applySettings } from './settings.js';
 
 // Up up down down left right left right B A start, on the pause screen, unlocks the debug menu.
 const KONAMI = ['up', 'up', 'down', 'down', 'left', 'right', 'left', 'right', 'b', 'a', 'start'];
+// The unlock lasts for the browser session (sessionStorage), not in the save.
+const DEBUG_KEY = 'test-game-please-ignore.debug';
+const sessionFlag = {
+  get() { try { return sessionStorage.getItem(DEBUG_KEY) === '1'; } catch { return false; } },
+  set(on) { try { if (on) sessionStorage.setItem(DEBUG_KEY, '1'); else sessionStorage.removeItem(DEBUG_KEY); } catch { /* blocked */ } },
+};
 const LEVELUP_INPUT_DELAY = 0.35; // seconds the level-up menu ignores input after popping up
 const FAVOR_WEIGHT = 2;           // Tag Favor: favored units are this many times as likely to be offered
 // "Pile of Gold" level-up filler: base + perLevel × the level reached (before Gold Gain).
@@ -30,7 +36,9 @@ export class Game {
     this.menu = new Menu(dom.menu);
     this.hud = new Hud(dom.hud);
     this.save = loadSave();
+    delete this.save.settings.debugUnlocked; // older saves kept the debug unlock
     this.save.settings = { ...defaultSettings(data), ...this.save.settings };
+    this.debugUnlocked = sessionFlag.get();
     this.shopBonus = shopBonus(this.save, data);
     // Gold from a run the page closed in the middle of counts as quit.
     if (this.save.unbankedGold) { addGold(this.save, Math.floor(this.save.unbankedGold * QUIT_GOLD_KEEP)); this.save.unbankedGold = 0; writeSave(this.save); }
@@ -256,7 +264,7 @@ export class Game {
       options: [
         { html: '<div class="opt-title">Start Game</div><div class="opt-desc">Choose a starting tag</div>', onSelect: () => this.showTagSelect() },
         { html: '<div class="opt-title">Shop</div><div class="opt-desc">Permanent upgrades, bought with gold</div>', onSelect: () => this.showShop(() => this.showMainMenu()) },
-        { html: '<div class="opt-title">Settings</div><div class="opt-desc">Text size, camera and screen filters</div>', onSelect: () => this.showSettings(() => this.showMainMenu()) },
+        { html: '<div class="opt-title">Settings</div><div class="opt-desc">Text size, camera and screen filters</div>', onSelect: () => this.showSettings(() => this.showMainMenu(), true) },
       ],
     });
   }
@@ -522,7 +530,7 @@ export class Game {
       { html: '<div class="opt-title">Resume</div>', onSelect: () => this.resume() },
       { html: '<div class="opt-title">Settings</div>', onSelect: () => this.showSettings(() => this.pause()) },
     ];
-    if (this.save.settings.debugUnlocked) options.push({ html: '<div class="opt-title">Debug</div>', onSelect: () => this.showDebug() });
+    if (this.debugUnlocked) options.push({ html: '<div class="opt-title">Debug</div>', onSelect: () => this.showDebug() });
     options.push(
       { html: `<div class="opt-title">Restart</div><div class="opt-desc">${quitNote}</div>`, onSelect: () => { this.bankGold(QUIT_GOLD_KEEP); this.startRun(this.startTag, this.runSetup); } },
       { html: `<div class="opt-title">Quit to main menu</div><div class="opt-desc">${quitNote}</div>`, onSelect: () => { this.bankGold(QUIT_GOLD_KEEP); this.teardown(); this.showMainMenu(); } },
@@ -532,7 +540,7 @@ export class Game {
 
   /** Feeds raw presses to the Konami code. Returns true while the code is being finished. */
   trackKonami(tokens) {
-    if (this.save.settings.debugUnlocked || !tokens?.length) return false;
+    if (this.debugUnlocked || !tokens?.length) return false;
     let swallow = false;
     for (const t of tokens) {
       const p = this.konami;
@@ -541,8 +549,8 @@ export class Game {
       if (this.konami >= 9) swallow = true;
       if (this.konami === KONAMI.length) {
         this.konami = 0;
-        this.save.settings.debugUnlocked = true;
-        writeSave(this.save);
+        this.debugUnlocked = true;
+        sessionFlag.set(true);
         this.pause(true);
         this.hud.toast('Debug menu unlocked');
       }
@@ -550,17 +558,41 @@ export class Game {
     return swallow;
   }
 
-  showSettings(back) {
+  /** fromTitle: opened from the main menu, where erasing save data is offered. */
+  showSettings(back, fromTitle = false) {
     const s = this.save.settings;
     const options = SETTINGS.map(def => ({
       render: () => pickerHtml(def.label, def.format(s[def.key]), def.note),
       onAdjust: dir => { stepSetting(s, def, dir); applySettings(this); writeSave(this.save); },
     }));
     options.push(
-      { html: '<div class="opt-title">Reset to defaults</div>', onSelect: () => { this.save.settings = { ...defaultSettings(this.data), debugUnlocked: s.debugUnlocked }; applySettings(this); writeSave(this.save); this.showSettings(back); } },
-      { html: '<div class="opt-title">Back</div>', onSelect: back },
+      { html: '<div class="opt-title">Reset to defaults</div>', onSelect: () => { this.save.settings = defaultSettings(this.data); applySettings(this); writeSave(this.save); this.showSettings(back, fromTitle); } },
     );
+    if (fromTitle) options.push({ html: '<div class="opt-title">Erase save data</div><div class="opt-desc">Start over from a clean save</div>', onSelect: () => this.confirmErase(() => this.showSettings(back, true)) });
+    options.push({ html: '<div class="opt-title">Back</div>', onSelect: back });
     this.menu.show({ title: 'Settings', options, onBack: back, className: 'settings' });
+  }
+
+  /** Asks before wiping the save; Cancel is selected first. */
+  confirmErase(back) {
+    const s = this.save;
+    this.menu.show({
+      title: 'Erase save data?',
+      subtitle: `Everything goes: ${s.gold} gold, ${Object.values(s.shop).reduce((a, b) => a + b, 0)} shop ranks, ${s.runs} runs of records, and your settings. This can't be undone.`,
+      options: [
+        { html: '<div class="opt-title">Cancel</div>', onSelect: back },
+        { html: '<div class="opt-title">Erase everything</div>', onSelect: () => {
+          this.save = resetSave();
+          this.save.settings = defaultSettings(this.data);
+          this.shopBonus = shopBonus(this.save, this.data);
+          applySettings(this);
+          writeSave(this.save);
+          this.showMainMenu();
+        } },
+      ],
+      onBack: back,
+      className: 'settings',
+    });
   }
 
   showDebug() {
@@ -595,7 +627,7 @@ export class Game {
       { html: '<div class="opt-title">Kill all enemies</div>', onSelect: () => { for (const e of [...this.enemies.list]) if (!e.dead) this.enemies.kill(e); this.hud.toast('Enemies cleared'); } },
       { html: '<div class="opt-title">+500 gold</div><div class="opt-desc">Added to your saved gold for the shop</div>', onSelect: () => { addGold(this.save, 500); this.hud.toast(`${this.save.gold} gold`); } },
       { html: '<div class="opt-title">Skip ahead 1 minute</div>', onSelect: () => { this.time += 60; this.hud.toast(`Time ${formatTime(this.time)}`); } },
-      { html: '<div class="opt-title">Hide debug menu</div><div class="opt-desc">Enter the code again on the pause screen to bring it back</div>', onSelect: () => { this.save.settings.debugUnlocked = false; writeSave(this.save); this.pause(); } },
+      { html: '<div class="opt-title">Hide debug menu</div><div class="opt-desc">Enter the code again on the pause screen to bring it back. It also hides when the browser session ends.</div>', onSelect: () => { this.debugUnlocked = false; sessionFlag.set(false); this.pause(); } },
       { html: '<div class="opt-title">Back</div>', onSelect: () => this.pause() },
     ];
     this.menu.show({ title: 'Debug', options, onBack: () => this.pause(), className: 'settings', keepIndex: this.state === 'paused' && this.menu.options.length === options.length });

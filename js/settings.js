@@ -24,7 +24,7 @@ export const SETTINGS = [
 ];
 
 export const defaultSettings = data => ({
-  textScale: 1, zoom: 1, tilt: data.game.camera.pitchDegrees, pan: 0, filter: 'none', debugUnlocked: false,
+  textScale: 1, zoom: 1, tilt: data.game.camera.pitchDegrees, pan: 0, filter: 'none',
 });
 
 /** Moves a setting one step; returns the new value. */

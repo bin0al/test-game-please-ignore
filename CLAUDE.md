@@ -30,7 +30,8 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
   (targeting, damage pipeline, DoTs/chill/chains/blasts/zones/projectiles, heals and buffs),
   `enemies`, `person` (base body model), `pickups` (XP gems, gold coins and item drops), `shop` (permanent upgrades), `map`, `spatial`,
   `fx`, `ui`, `input`, `save`, `settings`, `color` (OKHSL/OKHSV).
-- Debug menu: pause, then enter the Konami code (see `docs/content-schema.md`). `window.game` is exposed for console poking.
+- Debug menu: pause, then enter the Konami code (see `docs/content-schema.md`); the unlock lasts one browser session.
+- Clean-start testing: main menu → Settings → Erase save data. `window.game` is exposed for console poking.
 - Player settings (text size, zoom, camera tilt/rotation, screen filter) live in `js/settings.js` and the save.
 
 ## Visual style
