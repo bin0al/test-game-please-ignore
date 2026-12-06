@@ -27,6 +27,9 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 - `.nojekyll` is at the repo root; keep it.
 - Local dev: `npm run dev` (browser-sync with live reload on port 3000).
 - Room connector/stitching checks: `node tests/rooms.mjs` (plain node, no test framework).
+- Unit model renders (Travis's design reference): `node tools/render-units.mjs` writes front/back PNGs of
+  every unit, and of every capstone that changes a model, to `docs/unit-renders/`. Re-run and commit
+  them whenever a unit or capstone is added or a unit's model changes. `tools/unit-sheet.html` shows them live.
 - `js/`: `main` boot, `game` state machine, run setup and level-up offers, `data` JSON loading
   and validation, `modes/` (one file per game mode: pacing and run end; Survival and Waves), `rules`
   (per-level run options: party size, unit pool, stat and enemy changes), `rng` (seeded run RNG), `tiles` (tile kinds: floor/wall/void), `rooms` (room connectors, exact-fit
