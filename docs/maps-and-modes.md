@@ -27,9 +27,12 @@ are settled. Travis's decisions so far are under "Decisions"; open questions are
   Two rooms join when their connector pixels lie exactly on top of each other: the shared pixels
   are the only overlap allowed, any extra connector pixel on either side fails the fit, and no
   other defined tiles may overlap. Orientation works in 90° steps on the shared tile grid.
-- **Edges may touch**, never overlap. Void gaps between rooms up to a set size are filled from
-  the tiles on either side (water between two water edges), and floors facing each other across
-  a short straight gap join into an extra path.
+  Connectors have no facing: shape plus the overlap rule decide every fit.
+- **Edges may touch**, never overlap. A straight void gap between two rooms is filled only when
+  the same tile sits on both ends (water between water edges; floor facing floor makes an extra
+  path); different tiles leave it void. The maximum gap is about a screen across, so an
+  island-hopping set fills the whole sea; tiles that should only bridge short gaps (floors) set
+  a lower `gapMax`.
 - **Floor length** (full clear: every enemy, item and room): small ~5 min, medium 7–10, large 15+.
 - **Dungeon enemies** are a run rule. Default: enemies wake when the party enters their room and
   cleared rooms stay cleared (limited XP, no farming). Optional: an off-screen stream as well,
@@ -87,20 +90,19 @@ diagram (an exact fit, a hook that overlaps the other room, a connector one pixe
 - `cellsFromPixels(rgba, w, h, legend)`: a room image to tile ids (transparent = not part of it).
 - `makeRoom({ id, w, h, cells, tiles, transform, ... })`: finds connection points: tiles whose
   def has `connector: "<key>"`, grouped by touching pixels of the same key. Each records its
-  exact pixel shape and its facing (the side where it touches empty space most).
+  exact pixel shape. A connection point that touches no empty space gets a content warning,
+  since nothing could ever attach to it.
 - `orient(room, t)` / `orientations(room)`: the 8 rotations and mirrorings (deduplicated for
   symmetric rooms); a room with `transform: false` keeps its one orientation.
 - `Layout`: `place(room, x, y)`, `fitTo(...)` / `attach(placedIndex, conn, room, conn)` (same
-  key, same shape, opposite facing, connector pixels exactly on top of each other, no other
-  overlap), `openConnectors()`, and `stitch({ maxGap })`, which returns the grid for
+  key, same shape, connector pixels exactly on top of each other, no other overlap), `openConnectors()`, and `stitch({ maxGap })`, which returns the grid for
   `new TileMap(grid, data)` plus `roomOf` (which room owns each tile) and the placed room list.
 - Connector tiles become their `joined` tile when attached (default `floor`) or `closed` when
   left open (default `wall`).
-- **Gap fill** (`fillGaps`): straight runs of void between two different rooms, at most
-  `maxGap` long, take the tile from either side; when the sides differ, the higher
-  `gapPriority` wins (defaults void 2, wall 1, floor 0: water beside floor fills as water, floor
-  only bridges to floor). A tile can name a different `gapFill` tile. A room's own void is never
-  filled.
+- **Gap fill** (`fillGaps`): a straight run of void between two different rooms is filled
+  when both ends are the same tile, and only then. The longest gap filled is `maxGap`
+  (`DEFAULT_MAX_GAP`, 32 tiles, about a screen across); a tile's `gapMax` lowers it for that
+  tile (0 = never fill). A room's own void is never filled, and filled tiles don't copy markers.
 
 Still to build:
 - **Room sets:** `data/rooms/<set>/` with the PNGs and a JSON holding the shared legend and
@@ -252,24 +254,16 @@ shop's party size, and rule-sized parties fill extra units in behind.
   past the base cap were invisible.
 
 ## Open questions
-Maps and rooms
-1. Gap fill size: what `maxGap` feels right (currently 3 tiles)? Should it differ for floor
-   bridges (new paths change the layout) versus cosmetic fills like water?
-2. When a gap has different tiles on each side (water facing wall, floor facing water), are the
-   default winners right (void over wall over floor)?
-3. Should a connector's facing ever be ambiguous on purpose (a connector in a corner)? Right
-   now it's whichever side touches the most empty space, and a tie picks the first of N, E, S, W.
-
 Waves
-4. Pure "kill everything" waves, or a time limit per wave too? How should stragglers be handled
+1. Pure "kill everything" waves, or a time limit per wave too? How should stragglers be handled
    (arrows, auto-pull, a timer)?
 
 Dungeon and saves
-5. One suspended run in total, or one per mode?
-6. Relics: should they be designed before dungeon crawl (they look like its main reward)?
+2. One suspended run in total, or one per mode?
+3. Relics: should they be designed before dungeon crawl (they look like its main reward)?
 
 Rules and challenges
-7. Do challenges reward anything (gold multiplier, unlocks, a badge)?
-8. How large can "absurdly large" parties get? Past ~37 the formation grid needs to grow.
-9. Records: survival tracks best time per level. What should waves (wave reached?) and dungeons
+4. Do challenges reward anything (gold multiplier, unlocks, a badge)?
+5. How large can "absurdly large" parties get? Past ~37 the formation grid needs to grow.
+6. Records: survival tracks best time per level. What should waves (wave reached?) and dungeons
    (floor reached? clear time?) record?

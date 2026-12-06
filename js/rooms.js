@@ -6,21 +6,21 @@
 // A room is any shape: transparent pixels are not part of it. Connection points are tiles whose
 // def has `connector: "<key>"`. Connected pixels of one key form one connection point, and its
 // exact pixel pattern is its shape (bumps and notches act like a key's teeth). Two connection
-// points fit when key and shape match and they face opposite ways; the rooms are then placed so
-// those pixels lie exactly on top of each other. Those shared pixels are the only overlap allowed:
-// every other defined pixel of the new room must land on empty space. Edges may touch.
+// points fit when key and shape match; the rooms are then placed so those pixels lie exactly on
+// top of each other. Those shared pixels are the only overlap allowed: every other defined pixel
+// of the new room must land on empty space. Edges may touch. Which way a connector "faces" never
+// matters; the overlap rule settles every case.
 //
 // Connector tile defs also say what they become: `joined` (a tile id, default "floor") when
-// attached, `closed` (default "wall") when left unused. Gaps of void between different rooms, at
-// most `maxGap` tiles across in a straight line, are filled from the tiles on either side
-// (`gapFill`, `gapPriority`; see fillGaps).
+// attached, `closed` (default "wall") when left unused. Straight gaps of void between different
+// rooms with the same tile on both sides are filled with that tile (see fillGaps).
 import { VOID_TILE, UNKNOWN_TILE, tileKind } from './tiles.js';
 
-export const DIRS = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] };
-const OPPOSITE = { N: 'S', S: 'N', E: 'W', W: 'E' };
-const MIRROR = { N: 'N', S: 'S', E: 'W', W: 'E' };      // mirrored left-right
-const ROTATE_CW = { N: 'E', E: 'S', S: 'W', W: 'N' };   // a quarter turn clockwise (y points down)
 const UNKNOWN = '#unknown';
+// Gaps up to about a screen across get filled: an island-hopping set can fill the sea between
+// rooms with water. Tiles can lower it with `gapMax` (0 = never fill), e.g. floors that should
+// only bridge short gaps.
+export const DEFAULT_MAX_GAP = 32;
 
 const hex = (r, g, b) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
 
@@ -42,7 +42,7 @@ export function cellsFromPixels(rgba, w, h, legend) {
 /**
  * A room from its cells (tile ids, null = transparent): finds its connection points.
  * src: { id, w, h, cells, tiles, transform (default true), ...anything else (weight, tags) }.
- * Returns the room with `connectors` [{ key, pixels: [[x, y]], facing, shape, minX, minY }] and
+ * Returns the room with `connectors` [{ key, pixels: [[x, y]], shape, minX, minY }] and
  * `warnings`.
  */
 export function makeRoom(src) {
@@ -69,14 +69,10 @@ export function makeRoom(src) {
         if (keyAt(nx, ny) === key && !seen[ny * w + nx]) { seen[ny * w + nx] = 1; stack.push([nx, ny]); }
       }
     }
-    // It faces the side where its pixels touch empty space the most.
-    let facing = null, best = 0;
-    for (const [d, [dx, dy]] of Object.entries(DIRS)) {
-      const n = pixels.reduce((a, [px, py]) => a + (empty(px + dx, py + dy) ? 1 : 0), 0);
-      if (n > best) { best = n; facing = d; }
-    }
-    if (!facing) warnings.push(`Room "${src.id}": connection point at ${x},${y} doesn't touch empty space, so it can't face anywhere.`);
-    connectors.push(describe({ key, pixels, facing }));
+    // A connection point boxed in by its own room can never be met by another room.
+    const open = pixels.some(([px, py]) => empty(px + 1, py) || empty(px - 1, py) || empty(px, py + 1) || empty(px, py - 1));
+    if (!open) warnings.push(`Room "${src.id}": connection point at ${x},${y} doesn't touch empty space, so nothing can attach to it.`);
+    connectors.push(describe({ key, pixels }));
   }
   return { transform: true, ...src, connectors, warnings };
 }
@@ -97,11 +93,9 @@ export function orient(room, t) {
   const turns = t % 4, mirror = t >= 4;
   let w = room.w, h = room.h;
   let point = (x, y) => [mirror ? room.w - 1 - x : x, y];
-  let dir = d => (mirror ? MIRROR[d] : d);
   for (let i = 0; i < turns; i++) {
-    const prevPoint = point, prevDir = dir, ph = h;
-    point = (x, y) => { const [a, b] = prevPoint(x, y); return [ph - 1 - b, a]; };
-    dir = d => ROTATE_CW[prevDir(d)];
+    const prevPoint = point, ph = h;
+    point = (x, y) => { const [a, b] = prevPoint(x, y); return [ph - 1 - b, a]; }; // quarter turn clockwise
     [w, h] = [h, w];
   }
   const cells = new Array(w * h).fill(null);
@@ -109,7 +103,7 @@ export function orient(room, t) {
     const [nx, ny] = point(x, y);
     cells[ny * w + nx] = room.cells[y * room.w + x];
   }
-  const connectors = room.connectors.map(c => describe({ key: c.key, facing: c.facing && dir(c.facing), pixels: c.pixels.map(([x, y]) => point(x, y)) }));
+  const connectors = room.connectors.map(c => describe({ key: c.key, pixels: c.pixels.map(([x, y]) => point(x, y)) }));
   return { ...room, w, h, cells, connectors, orientation: t };
 }
 
@@ -161,12 +155,12 @@ export class Layout {
 
   /**
    * Where `room` would go so its connector `bConn` lies exactly on placed room `a`'s connector
-   * `aConn`, or null if they don't fit (in use, different key or shape, not facing each other,
-   * or any other pixel overlapping something already placed).
+   * `aConn`, or null if they don't fit (in use, different key or shape, or any other pixel
+   * overlapping something already placed).
    */
   fitTo(a, aConn, room, bConn) {
     const A = this.placed[a], ca = A.room.connectors[aConn], cb = room.connectors[bConn];
-    if (A.used[aConn] || !ca.facing || ca.key !== cb.key || ca.shape !== cb.shape || OPPOSITE[ca.facing] !== cb.facing) return null;
+    if (A.used[aConn] || ca.key !== cb.key || ca.shape !== cb.shape) return null;
     const x = A.x + ca.minX - cb.minX, y = A.y + ca.minY - cb.minY;
     const shared = new Set(ca.pixels.map(([px, py]) => cellKey(A.x + px, A.y + py)));
     return this.fits(room, x, y, shared) ? { x, y } : null;
@@ -186,7 +180,7 @@ export class Layout {
   /** Connection points nothing is attached to yet: [{ room: placed index, conn }]. */
   openConnectors() {
     const out = [];
-    this.placed.forEach((p, room) => p.used.forEach((u, conn) => { if (!u && p.room.connectors[conn].facing) out.push({ room, conn }); }));
+    this.placed.forEach((p, room) => p.used.forEach((u, conn) => { if (!u) out.push({ room, conn }); }));
     return out;
   }
 
@@ -195,39 +189,35 @@ export class Layout {
    * void), rooms: [{ id, x, y, w, h, orientation }] in grid coordinates }. Connection points
    * become their `joined` or `closed` tile; void gaps between rooms are filled (fillGaps).
    */
-  stitch({ maxGap = 3 } = {}) {
+  stitch({ maxGap = DEFAULT_MAX_GAP } = {}) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const p of this.placed) {
       minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
       maxX = Math.max(maxX, p.x + p.room.w - 1); maxY = Math.max(maxY, p.y + p.room.h - 1);
     }
     const w = maxX - minX + 1, h = maxY - minY + 1;
-    const cells = new Array(w * h).fill(null), roomOf = new Int32Array(w * h).fill(-1);
+    const cells = new Array(w * h).fill(null), ids = new Array(w * h).fill(null), roomOf = new Int32Array(w * h).fill(-1);
     for (const [k, o] of this.occ) {
       const x = Math.floor(k / 65536) - 32768 - minX, y = (k % 65536) - 32768 - minY, i = y * w + x;
       const p = this.placed[o.room], tiles = p.room.tiles;
-      let def = o.id === UNKNOWN ? UNKNOWN_TILE : tiles[o.id] ?? UNKNOWN_TILE;
+      let id = o.id, def = id === UNKNOWN ? UNKNOWN_TILE : tiles[id] ?? UNKNOWN_TILE;
       if (o.conn >= 0) {
-        const to = p.used[o.conn] ? def.joined ?? 'floor' : def.closed ?? 'wall';
-        def = tiles[to] ?? (p.used[o.conn] ? { kind: 'floor' } : UNKNOWN_TILE);
+        id = p.used[o.conn] ? def.joined ?? 'floor' : def.closed ?? 'wall';
+        def = tiles[id] ?? (p.used[o.conn] ? { kind: 'floor' } : UNKNOWN_TILE);
       }
-      cells[i] = def; roomOf[i] = o.room;
+      cells[i] = def; ids[i] = id; roomOf[i] = o.room;
     }
-    fillGaps(cells, roomOf, w, h, maxGap);
+    fillGaps(cells, ids, roomOf, w, h, maxGap);
     for (let i = 0; i < cells.length; i++) cells[i] ??= VOID_TILE;
     const rooms = this.placed.map(p => ({ id: p.room.id, x: p.x - minX, y: p.y - minY, w: p.room.w, h: p.room.h, orientation: p.room.orientation ?? 0 }));
     return { w, h, cells, roomOf, rooms };
   }
 }
 
-// Which side wins when a gap has different tiles on its two sides (higher wins). Water against
-// floor fills as water; floor only bridges to floor.
-const GAP_PRIORITY = { void: 2, wall: 1, floor: 0 };
 const fillCache = new WeakMap();
 
-/** What a tile fills a gap with: its `gapFill` def if it names one, else itself minus markers. */
+/** A tile as gap filling: the same tile without its markers, so a filled gap isn't a spawn spot. */
 function gapTile(def) {
-  if (def.gapFillDef) return def.gapFillDef;
   let f = fillCache.get(def);
   if (!f) {
     f = { ...def };
@@ -236,19 +226,17 @@ function gapTile(def) {
   }
   return f;
 }
-const priority = def => def.gapPriority ?? GAP_PRIORITY[tileKind(def)] ?? 0;
 
 /**
- * Fills straight runs of empty cells (null) of at most `maxGap` between two different rooms, in
- * place. Matching sides fill with their tile (water between two water edges, or a floor bridge
- * between two floors facing each other: a new path); different sides use the higher priority.
- * A room's own empty space is never filled. Room-set tiles can set `gapFill` (resolved to
- * `gapFillDef` when the room set loads) and `gapPriority`.
+ * Fills straight runs of empty cells (null) between two different rooms, in place, when the
+ * tiles on both ends are the same tile (same id and def): water between two water edges, or a
+ * floor bridge between two floors facing each other, which makes a new path. Different tiles on
+ * the two ends leave the gap empty. Runs longer than `maxGap` (or the tile's own `gapMax`, if
+ * lower) stay empty. A room's own empty space is never filled.
  */
-export function fillGaps(cells, roomOf, w, h, maxGap) {
+export function fillGaps(cells, ids, roomOf, w, h, maxGap) {
   if (!(maxGap > 0)) return;
-  const pick = new Array(w * h).fill(null);
-  const offer = (i, def) => { if (!pick[i] || priority(def) > priority(pick[i])) pick[i] = def; };
+  const fill = new Array(w * h).fill(null);
   const scan = (count, len, at) => {
     for (let line = 0; line < count; line++) {
       let s = 0;
@@ -256,14 +244,12 @@ export function fillGaps(cells, roomOf, w, h, maxGap) {
         if (cells[at(line, s)] != null) { s++; continue; }
         let e = s;
         while (e < len && cells[at(line, e)] == null) e++;
-        // Empty run s..e-1, bounded by cells on both sides from different rooms.
-        if (s > 0 && e < len && e - s <= maxGap) {
-          const i0 = at(line, s - 1), i1 = at(line, e);
-          if (roomOf[i0] !== roomOf[i1]) {
-            const a = gapTile(cells[i0]), b = gapTile(cells[i1]);
-            const def = a === b || priority(a) >= priority(b) ? a : b;
-            for (let k = s; k < e; k++) offer(at(line, k), def);
-          }
+        // Empty run s..e-1, bounded on both ends by the same tile from two different rooms.
+        if (s > 0 && e < len) {
+          const i0 = at(line, s - 1), i1 = at(line, e), def = cells[i0];
+          const limit = Math.min(maxGap, def.gapMax ?? Infinity);
+          if (e - s <= limit && roomOf[i0] !== roomOf[i1] && ids[i0] === ids[i1] && def === cells[i1])
+            for (let k = s; k < e; k++) fill[at(line, k)] = gapTile(def);
         }
         s = e;
       }
@@ -271,5 +257,5 @@ export function fillGaps(cells, roomOf, w, h, maxGap) {
   };
   scan(h, w, (y, x) => y * w + x); // rows
   scan(w, h, (x, y) => y * w + x); // columns
-  for (let i = 0; i < pick.length; i++) if (pick[i]) cells[i] = pick[i];
+  for (let i = 0; i < fill.length; i++) if (fill[i]) cells[i] = fill[i];
 }
