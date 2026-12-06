@@ -18,9 +18,8 @@ const KONAMI = ['up', 'up', 'down', 'down', 'left', 'right', 'left', 'right', 'b
 const LEVELUP_INPUT_DELAY = 0.35; // seconds the level-up menu ignores input after popping up
 const FAVOR_WEIGHT = 2;           // Tag Favor: favored units are this many times as likely to be offered
 // "Pile of Gold" level-up filler: base + perLevel × the level reached (before Gold Gain).
-const GOLD_OFFER = { base: 15, perLevel: 2 };
+const GOLD_OFFER = { base: 7.5, perLevel: 1 };
 const QUIT_GOLD_KEEP = 0.75;      // dying or quitting keeps this share of the run's gold
-const CASHOUT_LEVEL_BONUS = 1.25; // finishing a run pays leftover level-ups as gold piles × this
 const ENDLESS_EXIT_EVERY = 300;   // seconds between chances to leave an endless run
 
 export class Game {
@@ -621,7 +620,7 @@ export class Game {
 
   /**
    * Leaving on purpose: a free Black Hole sweeps every coin and XP gem off the floor, then every
-   * level-up still owed (including ones that sweep earns) is paid out as a pile of gold, with a bonus.
+   * level-up still owed (including ones that sweep earns) is paid out as a pile of gold.
    */
   cashOut() {
     const xp = this.gems.list.reduce((a, gem) => a + gem.value, 0);
@@ -633,7 +632,7 @@ export class Game {
     this.gainXp(xp);
     const levels = this.pendingLevelUps;
     let levelGold = 0;
-    for (let i = 0; i < levels; i++) levelGold += this.goldOfferAmount(this.level - levels + 1 + i) * CASHOUT_LEVEL_BONUS;
+    for (let i = 0; i < levels; i++) levelGold += this.goldOfferAmount(this.level - levels + 1 + i);
     this.pendingLevelUps = 0;
     const b2 = this.runGold;
     this.gainGold(levelGold);
@@ -658,9 +657,9 @@ export class Game {
     this.survived = true;
     this.state = 'exit';
     this.nextExit = this.time + ENDLESS_EXIT_EVERY;
-    const pct = Math.round((1 - QUIT_GOLD_KEEP) * 100), bonus = Math.round((CASHOUT_LEVEL_BONUS - 1) * 100);
+    const pct = Math.round((1 - QUIT_GOLD_KEEP) * 100);
     const options = [{
-      html: `<div class="opt-title">Finish run</div><div class="opt-desc">Collects every coin and XP gem on the floor; leftover level-ups become gold (+${bonus}%).</div>`,
+      html: `<div class="opt-title">Finish run</div><div class="opt-desc">Collects every coin and XP gem on the floor; leftover level-ups become piles of gold.</div>`,
       onSelect: () => this.finishRun(),
     }];
     if (this.data.level.endless?.allowed) options.push({
@@ -682,7 +681,7 @@ export class Game {
     this.recordRunOnce();
     const lines = [[`Found during the run`, c.found]];
     if (c.floor >= 1) lines.push([`Swept from the floor`, c.floor]);
-    if (c.levels) lines.push([`${c.levels} leftover level${c.levels > 1 ? 's' : ''} cashed out (+${Math.round((CASHOUT_LEVEL_BONUS - 1) * 100)}%)`, c.levelGold]);
+    if (c.levels) lines.push([`${c.levels} leftover level${c.levels > 1 ? 's' : ''} cashed out`, c.levelGold]);
     this.showSummary('Run complete', lines);
   }
 

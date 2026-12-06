@@ -10,7 +10,7 @@ const PARTY_CAP = 10;            // most units any party can hold (formation slo
 export const MAX_LEVEL = 5;
 const LEVEL_DAMAGE = 0.3, LEVEL_HP = 0.2;
 const PARTY_SPEED = 4;
-const MIN_HIT = 0.5; // defense can lower a hit to this, never below
+const MIN_HIT = 1; // defense can lower a hit to this, never below (smaller hits are untouched)
 const UNIT_INVULN = 0.5;
 // Formation slots relative to the leader point, in move-direction space (+x is forward). The first
 // unit leads at the tip; the rest fill a hexagon behind it, nearest slots first, then (with Party
@@ -19,6 +19,11 @@ const SPACING = 1.05, H = SPACING * Math.sqrt(3) / 2;
 const SLOTS = [[0, 0], [-SPACING, 0], [-SPACING / 2, H], [-SPACING / 2, -H], [-SPACING * 1.5, H], [-SPACING * 1.5, -H], [-SPACING * 2, 0],
   [-SPACING, 2 * H], [-SPACING, -2 * H], [-SPACING * 3, 0]];
 const FORMATION_TURN = 6; // radians per second the formation swings toward the move direction
+// How units chase their formation slot. Desired speed is distance × GAIN (so they slow as they
+// arrive, and trail their slot by about partySpeed / GAIN while marching), capped at partySpeed ×
+// (CAP + CAP_PER_TILE × distance) so far-off units hurry. ACCEL smooths starts and stops. Units
+// more than SNAP tiles from the party by path (stuck, or left far behind) jump to their slot.
+const FOLLOW = { GAIN: 7, CAP: 1.1, CAP_PER_TILE: 0.35, ACCEL: 12, SNAP: 14, SPREAD: 0.9 };
 // Struggle: when no unit in the party can deal damage, support units fall back on a weak melee
 // swipe. Fixed damage and cooldown: no levels, buffs, synergies or enchantments apply.
 const STRUGGLE = { damage: 1, cooldown: 1.2, range: 1.4 };
@@ -300,23 +305,53 @@ export class Party {
       }
     } else this.cleanseTimer = 0;
 
-    this.units.forEach((u, i) => {
-      const [ox, oy] = this.slotOffset(i);
-      const tx = L.x + ox, ty = L.y + oy;
-      const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy);
-      if (d > 6) { u.x = tx; u.y = ty; }
-      else if (d > 0.02) {
-        const step = Math.min(d, Math.max(speed * 1.4, d * 4) * dt);
-        u.x += dx / d * step; u.y += dy / d * step;
-      }
-      g.map.collide(u, u.radius);
-      u.moving = Math.min(1, d * 3);
-      if (u.aimTime > 0) { /* keep facing the target */ }
-      else if (u.moving > 0.3) u.facing = Math.atan2(dy, dx);
-      else if (len > 0.01) u.facing = this.facing;
-    });
+    this.units.forEach((u, i) => this.follow(u, i, dt, speed, len > 0.01));
+    this.spread();
     for (const u of [...this.units]) u.update(dt, u.moving);
     if (this.statsDirty) { this.statsDirty = false; for (const u of this.units) u.hp = Math.min(u.hp, u.maxHp * this.mods.overhealCap); }
+  }
+
+  /**
+   * Moves a unit toward its formation slot on its own: straight when the way is clear, otherwise
+   * along the map's flow field (which leads to the party) until it can see its slot again.
+   */
+  follow(u, i, dt, speed, steering) {
+    const g = this.g, L = this.leader, [ox, oy] = this.slotOffset(i);
+    const tx = L.x + ox, ty = L.y + oy;
+    let dx = tx - u.x, dy = ty - u.y;
+    const d = Math.hypot(dx, dy);
+    u.vx ??= 0; u.vy ??= 0;
+    const blocked = d > 0.5 && !g.map.lineClear(u.x, u.y, tx, ty);
+    if (Math.max(d, blocked ? g.map.distanceAt(u.x, u.y) : 0) > FOLLOW.SNAP) { u.x = tx; u.y = ty; u.vx = u.vy = 0; }
+    else {
+      if (blocked) {
+        const f = g.map.flowDirection(u.x, u.y, this._flow ??= { x: 0, y: 0 });
+        if (f) { dx = f.x * d; dy = f.y * d; }
+      }
+      const want = Math.min(d * FOLLOW.GAIN, speed * (FOLLOW.CAP + FOLLOW.CAP_PER_TILE * d));
+      const wx = d > 1e-4 ? dx / d * want : 0, wy = d > 1e-4 ? dy / d * want : 0;
+      const k = Math.min(1, FOLLOW.ACCEL * dt);
+      u.vx += (wx - u.vx) * k; u.vy += (wy - u.vy) * k;
+      u.x += u.vx * dt; u.y += u.vy * dt;
+    }
+    g.map.collide(u, u.radius);
+    const v = Math.hypot(u.vx, u.vy);
+    u.moving = Math.min(1, v / (PARTY_SPEED * 0.5));
+    if (u.aimTime > 0) { /* keep facing the target */ }
+    else if (v > 0.6) u.facing = Math.atan2(u.vy, u.vx);
+    else if (steering) u.facing = this.facing;
+  }
+
+  /** Units shuffling past each other nudge apart instead of overlapping. */
+  spread() {
+    const us = this.units;
+    for (let a = 0; a < us.length; a++) for (let b = a + 1; b < us.length; b++) {
+      const p = us[a], q = us[b], min = (p.radius + q.radius) * FOLLOW.SPREAD;
+      const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+      if (d >= min || d < 1e-6) continue;
+      const push = (min - d) / 2 / d;
+      p.x -= dx * push; p.y -= dy * push; q.x += dx * push; q.y += dy * push;
+    }
   }
 
   render() {

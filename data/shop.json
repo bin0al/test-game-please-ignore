@@ -12,7 +12,7 @@
     { "id": "damage",        "name": "Damage",           "description": "Damage for every unit.",                          "perRank": 0.10, "format": "percent", "costs": [50, 100, 175] },
     { "id": "attackSpeed",   "name": "Attack Speed",     "description": "Every unit attacks faster.",                      "perRank": 0.05, "format": "percent", "costs": [50, 100, 175] },
     { "id": "regen",         "name": "Regen",            "description": "Every unit slowly regenerates HP (per minute).", "perRank": 2,    "format": "flat", "unit": " HP/min", "costs": [60, 110, 180] },
-    { "id": "defense",       "name": "Defense",          "description": "Decreases damage taken (down to a minimum of 0.5).", "perRank": 0.5, "format": "flat", "costs": [40, 70, 110, 160, 220] },
+    { "id": "defense",       "name": "Defense",          "description": "Decreases damage taken (down to a minimum of 1).", "perRank": 0.5, "format": "flat", "costs": [40, 70, 110, 160, 220] },
     { "id": "rerolls",       "name": "Extra Rerolls",    "description": "More rerolls each run.",                          "perRank": 1, "format": "count", "costs": [60, 120, 200] },
     { "id": "banishes",      "name": "Banishes",         "description": "Prevent a unit from appearing again this run.",   "perRank": 1, "format": "count", "costs": [40, 70, 110, 160, 220] },
     { "id": "tagBanish",     "name": "Tag Banish",       "description": "Before a run, choose a tag: units with it won't be offered.", "perRank": 1, "format": "unlock", "costs": [250] },

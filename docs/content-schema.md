@@ -23,10 +23,9 @@ warnings (a note in the corner says how many).
 - Every bonus of one kind is added up before it is applied: two +10% damage bonuses make +20%.
   A unit's damage is `base × (1 + level bonus + buffs + synergies)`; cooldowns are divided by
   `(1 + attack speed)`.
-- Enemy armor is flat: subtracted from each hit, but a hit above 1 damage always deals at least 1.
-  Hits of 1 or less, and damage over time, ignore armor.
-- Unit defense (the unit's own plus the Defense upgrade) is flat too, but can lower a hit only to
-  0.5; hits of 0.5 or less are untouched.
+- Defense and armor are flat: subtracted from each hit, but a hit above 1 damage always deals at
+  least 1. Hits of 1 or less, and damage over time, ignore armor. A unit's defense is its own plus
+  the Defense upgrade.
 - Each unit level past 1 adds +30% damage (and +30% to heals and buff sizes) and +20% max HP.
   Units cap at level 5. The party caps at 7 units.
 
@@ -97,8 +96,8 @@ back returns its full price.
 When an enemy dies it rolls `goldChance`; on success it drops a coin worth `gold`. Enemy Strength
 multiplies the chance (past 100% the extra adds to the coin), Gold Gain multiplies what's picked
 up. Coins are pulled in by the pickup range and by Black Holes. Level-up "Pile of Gold" fillers are
-worth 15 + 2 × the level reached (`GOLD_OFFER` in `js/game.js`). Finishing a run pays every
-leftover level-up as one of those piles × `CASHOUT_LEVEL_BONUS` (1.25); dying or quitting keeps
+worth 7.5 + 1 × the level reached (`GOLD_OFFER` in `js/game.js`). Finishing a run pays every
+leftover level-up as one of those piles; dying or quitting keeps
 `QUIT_GOLD_KEEP` (75%). Endless exits come every `ENDLESS_EXIT_EVERY` seconds (300).
 
 ## XP gems (`game.json` → `gems`)
