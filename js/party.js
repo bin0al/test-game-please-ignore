@@ -146,7 +146,11 @@ export class Unit {
     if (changed) { this.buffs = this.buffs.filter(b => b.remaining > 0); this.statsChanged(); }
     for (const d of this.dots) {
       d.remaining -= dt; d.tick -= dt;
-      if (d.tick <= 0) { d.tick += 0.5; this.takeDamage(d.dps * 0.5, { ignoreInvuln: true, fromEnemy: false }); }
+      if (d.tick <= 0) {
+        d.tick += 0.5;
+        const dmg = d.nonlethal ? Math.min(d.dps * 0.5, this.hp - 1) : d.dps * 0.5; // nonlethal: stops at 1 HP
+        if (dmg > 0) this.takeDamage(dmg, { ignoreInvuln: true, fromEnemy: false });
+      }
     }
     this.dots = this.dots.filter(d => d.remaining > 0);
     for (const h of this.hots) { h.remaining -= dt; k.heal(this, h.perSecond * dt, { silent: true, source: h.source }); }

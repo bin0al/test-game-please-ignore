@@ -64,9 +64,27 @@ in `docs/maps-and-modes.md`.
   - `crystalBall` `{ xpGain }`: with an Arcane unit, extra XP for the next wave.
   - `midasRain` `{ coins, seconds, coinValue }`: coins fall all over the screen.
   - `wormhole`: offers any Interdimensional unit, or sends one home for its level + 2 levels.
+  - `fieldHospital`: heals everyone to full; with a Healing unit, also offers a Healing card.
+  - `campfire` `{ radius, healPerSecond, embersHeal }`: a Blazing unit relights it (it then heals
+    the party nearby until the next wave) and gets a Blazing card offer. Otherwise it gives a
+    one-time heal and goes out.
+  - `frozenRecruit`: a random Frigid unit in ice. A Frigid or Blazing unit melts it so it can be
+    recruited. It only appears when there's room in the party.
+  - `generator` `{ attackSpeed, shock }`: with a Discharging unit, choose +attack speed next wave
+    or a Discharging card. Otherwise it shocks whoever touches it (never lethal).
+  - `shrine` `{ tithe, minimum }`: a Divine card for a share of run gold. Divine parties pay
+    nothing and are cleansed.
+  - `anvil` `{ price }`: a random unit gains a level; free with an Enchanting unit, run gold otherwise.
+  - `cauldron` `{ levels, poison, poisonSeconds }`: drinking gives a full heal, XP, or non-lethal
+    poison on everyone. A Poison unit always gets a good result and a Poison card offer.
+  - `treasureChest` `{ mimicChance, mimic, coins, coinValue, items }`: loot, or a Mimic boss.
+  - `championBanner` `{ enemy, hp, damage, levels, coins, coinValue, items }`: an optional
+    tougher boss for levels and loot.
 
-  Objects these events place are walked into to use. Each can wait for the party: the ready
-  prompt holds off until they are used, and a time bomb holds it until it is disarmed or explodes.
+  Objects these events place are walked into to use. The ready prompt waits until each one has
+  been touched, and while any enemies are alive. The Time Bomb is the exception: it doesn't hold
+  the prompt, so skipping it is offered straight away. Beginning the next wave (from the prompt or
+  the pause menu, where "Skips: …" lists what's waiting) always works, and any unused events leave.
   Pause → Debug → Run event triggers any of them.
 - `rules`: run options such as `maxPartySize` (at most 20), `units.only`/`exclude`, `startTags.only`/`exclude`,
   `partyMods`, `enemy.hp`, `shopUpgrades: false`. The full list is in `js/rules.js` and

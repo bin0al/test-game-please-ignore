@@ -240,6 +240,7 @@ export class Game {
     this.drops.onEnemyKilled(e);
     for (const u of this.party.units) u.def.onEnemyKilled?.(u, e, this.combat);
     this.mode.onEnemyKilled?.(e);
+    e.onKilled?.(e); // events' own enemies (a Champion's reward)
   }
 
   onPartyWiped() { this.endRun(); }

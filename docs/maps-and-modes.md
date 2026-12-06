@@ -199,7 +199,9 @@ Ballistic to sell, are left out).
 The events live in `js/intermissions.js`; `docs/content-schema.md` lists them with their settings.
 Several place a **fixture**, an object or NPC the party walks into to use. Fixtures live in
 `g.fixtures`, outside the mode, so other modes (and the debug menu) can place them too. Until the
-party has touched a fixture, it holds off the ready prompt; most leave when the next wave begins.
+party has touched a fixture, it holds off the ready prompt (the Time Bomb doesn't, so skipping it is
+offered at once). Beginning the next wave is always allowed and skips whatever is still waiting:
+event fixtures leave when a wave begins.
 The Arms Dealer spends run gold. Other currencies (banked gold, boss tokens) wait for a merchant
 that needs them. `data/levels/waves.json` ("Wave Trial") is a four-wave test level on the
 Proving Grounds map; its wave 2 is the example above.
@@ -279,7 +281,9 @@ extra units in behind.
 - Tile kinds (floor / wall / void) with colors, and void from transparent pixels.
 - `js/rooms.js`: room parsing, orientations, exact connector fit, stitching and gap fill.
 - Waves mode with kill-triggered steps, intermission events (loot pile, ambush, rest, plus the
-  sheet's Arms Dealer, Necronomicon, Time Bomb, Crystal Ball, Midas' Rain and Wormhole), the ready
+  sheet's Arms Dealer, Necronomicon, Time Bomb, Crystal Ball, Midas' Rain and Wormhole, and
+  Field Hospital, Campfire, Frozen Recruit, Generator, Shrine, Anvil, Cauldron, Treasure Chest
+  and Champion's Banner), the ready
   prompt, a Victory finish, and fastest-clear records; party size capped at 20.
 - Seeded run RNG (`js/rng.js`): `g.seed`, `g.rng`, and `subRng(seed, label)` for separate
   streams (map generation, wave rolls).

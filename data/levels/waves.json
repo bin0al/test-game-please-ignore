@@ -172,6 +172,42 @@
       {
         "event": "wormhole",
         "weight": 2
+      },
+      {
+        "event": "fieldHospital",
+        "weight": 2
+      },
+      {
+        "event": "campfire",
+        "weight": 2
+      },
+      {
+        "event": "frozenRecruit",
+        "weight": 2
+      },
+      {
+        "event": "generator",
+        "weight": 2
+      },
+      {
+        "event": "shrine",
+        "weight": 2
+      },
+      {
+        "event": "anvil",
+        "weight": 2
+      },
+      {
+        "event": "cauldron",
+        "weight": 2
+      },
+      {
+        "event": "treasureChest",
+        "weight": 2
+      },
+      {
+        "event": "championBanner",
+        "weight": 2
       }
     ]
   },

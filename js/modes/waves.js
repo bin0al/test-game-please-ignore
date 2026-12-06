@@ -177,9 +177,10 @@ export class WavesMode {
 
   /** The "start the next wave" choice, for the ready prompt and the pause menu. */
   readyOption() {
-    const next = this.wave + 1, w = this.waves[this.wave];
+    const next = this.wave + 1, w = this.waves[this.wave], skips = this.g.fixtures.skippable();
+    const desc = w?.description ?? `${this.waves.length - this.wave} wave${this.waves.length - this.wave === 1 ? '' : 's'} left`;
     return {
-      html: `<div class="opt-title">Begin wave ${next}</div><div class="opt-desc">${esc(w?.description ?? `${this.waves.length - this.wave} wave${this.waves.length - this.wave === 1 ? '' : 's'} left`)}</div>`,
+      html: `<div class="opt-title">Begin wave ${next}</div><div class="opt-desc">${esc(desc)}${skips.length ? `<br>Skips: ${esc(skips.join(', '))}` : ''}</div>`,
       onSelect: () => { this.g.resume(); this.beginWave(); },
     };
   }
@@ -191,7 +192,8 @@ export class WavesMode {
     // The ready prompt opens by itself once nothing is left on the floor to pick up.
     if (this.phase === 'ready' && !this.promptShown) {
       const g = this.g;
-      if (!g.gems.list.length && !g.coins.list.length && !g.drops.list.length && !g.fixtures.holdsReady()) {
+      // (and no event is still waiting to be touched, or fighting: a Mimic, a Champion).
+      if (!g.gems.list.length && !g.coins.list.length && !g.drops.list.length && !g.enemies.list.length && !g.fixtures.holdsReady()) {
         this.promptShown = true;
         g.showPrompt({
           title: `Wave ${this.wave} cleared`,

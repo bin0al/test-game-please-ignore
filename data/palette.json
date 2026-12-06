@@ -15,6 +15,7 @@
     "enemy.drifter":   { "okhsl": [30, 0.38, 0.52] },
     "enemy.skitter":   { "okhsl": [10, 0.40, 0.46] },
     "enemy.brick":     { "okhsl": [45, 0.30, 0.42] },
+    "enemy.mimic":     { "okhsl": [55, 0.45, 0.45] },
     "enemy.monolith":  { "okhsl": [350, 0.45, 0.40] },
     "enemyHit":        { "okhsl": [0, 0.0, 1.0] },
     "enemyHpBar":      { "okhsl": [30, 0.35, 0.72] },
