@@ -1,8 +1,10 @@
-// Loads the JSON data files (game settings, palette, enemies, drops, shop, level) and validates
+// Loads the JSON data files (game settings, palette, enemies, drops, shop, levels) and validates
 // cross-references so mistakes show up as console warnings. Units and tags live in code
 // (js/units/, js/tags.js).
 import * as THREE from 'three';
 import { specToRgb, rgbToCss } from './color.js';
+import { MODES } from './modes/index.js';
+import { checkRules } from './rules.js';
 
 async function fetchJson(path) {
   const res = await fetch(path);
@@ -17,15 +19,17 @@ async function fetchJson(path) {
 const DROP_EFFECTS = ['heal', 'healPercent', 'buff', 'collectAll'];
 const BUFF_STATS = ['damage', 'attackSpeed'];
 
-export async function loadData(levelId) {
-  const [game, palette, enemies, drops, shop] = await Promise.all([
+export async function loadData() {
+  const [game, palette, enemies, drops, shop, levelIndex] = await Promise.all([
     fetchJson('./data/game.json'),
     fetchJson('./data/palette.json'),
     fetchJson('./data/enemies.json'),
     fetchJson('./data/drops.json'),
     fetchJson('./data/shop.json'),
+    fetchJson('./data/levels/index.json'),
   ]);
-  const level = await fetchJson(`./data/levels/${levelId ?? game.startingLevel}.json`);
+  // Every level in index.json, in menu order.
+  const levels = await Promise.all(levelIndex.levels.map(id => fetchJson(`./data/levels/${id}.json`)));
 
   const warnings = [];
   const warn = msg => warnings.push(msg);
@@ -49,7 +53,21 @@ export async function loadData(levelId) {
 
   const enemyById = Object.fromEntries(enemies.enemies.map(e => [e.id, e]));
   for (const e of enemies.enemies) if (!colors[e.color]) warn(`Enemy "${e.id}": unknown palette color "${e.color}".`);
-  for (const s of level.spawns) if (!enemyById[s.enemy]) warn(`Level "${level.id}": unknown enemy "${s.enemy}".`);
+
+  // Levels: a map, a mode and optional run rules.
+  const levelById = Object.fromEntries(levels.map(l => [l.id, l]));
+  levels.forEach((l, i) => {
+    const where = `Level "${l.id}"`;
+    if (l.id !== levelIndex.levels[i]) warn(`${where}: id should match its file name "${levelIndex.levels[i]}".`);
+    if (!l.map?.image) warn(`${where}: needs map.image.`);
+    for (const tileId of Object.values(l.map?.legend ?? {})) if (!l.map.tiles?.[tileId]) warn(`${where}: legend names unknown tile "${tileId}".`);
+    const mode = MODES[l.mode?.type];
+    if (!mode) warn(`${where}: unknown mode type "${l.mode?.type}" (one of ${Object.keys(MODES).join(', ')}).`);
+    else for (const w of mode.check(l.mode, { enemyById }, where)) warn(w);
+    for (const w of checkRules(l.rules, where)) warn(w);
+  });
+  for (const w of checkRules(game.rules, 'game.json')) warn(w);
+  if (!levelById[game.startingLevel]) warn(`game.json: startingLevel "${game.startingLevel}" is not in data/levels/index.json.`);
 
   // Drops
   for (const e of drops.table) {
@@ -74,5 +92,5 @@ export async function loadData(levelId) {
 
   for (const w of warnings) console.warn(`[content] ${w}`);
 
-  return { game, colors, color, enemyById, level, drops, shop, warnings };
+  return { game, colors, color, enemyById, levels, levelById, drops, shop, warnings };
 }

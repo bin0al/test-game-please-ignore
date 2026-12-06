@@ -14,6 +14,9 @@ import { Menu, Hud, formatTime, esc, pickerHtml } from './ui.js';
 import { loadSave, recordRun, writeSave, addGold, resetSave } from './save.js';
 import { shopBonus, rank, nextCost, spent, buy, refund, refundAll, formatBonus } from './shop.js';
 import { SETTINGS, defaultSettings, stepSetting, applySettings } from './settings.js';
+import { MODES } from './modes/index.js';
+import { resolveRules } from './rules.js';
+import { makeRng, newSeed } from './rng.js';
 
 // Up up down down left right left right B A start, on the pause screen, unlocks the debug menu.
 const KONAMI = ['up', 'up', 'down', 'down', 'left', 'right', 'left', 'right', 'b', 'a', 'start'];
@@ -28,7 +31,6 @@ const FAVOR_WEIGHT = 2;           // Tag Favor: favored units are this many time
 // "Pile of Gold" level-up filler: base + perLevel × the level reached (before Gold Gain).
 const GOLD_OFFER = { base: 7.5, perLevel: 1 };
 const QUIT_GOLD_KEEP = 0.75;      // dying or quitting keeps this share of the run's gold
-const ENDLESS_EXIT_EVERY = 300;   // seconds between chances to leave an endless run
 
 export class Game {
   constructor(data, renderer, input, dom) {
@@ -45,6 +47,9 @@ export class Game {
     // Gold from a run the page closed in the middle of counts as quit.
     if (this.save.unbankedGold) { addGold(this.save, Math.floor(this.save.unbankedGold * QUIT_GOLD_KEEP)); this.save.unbankedGold = 0; writeSave(this.save); }
     this.rng = Math.random;
+    // The level picked in the menu (data/levels/index.json), remembered in the save.
+    this.levelId = data.levelById[this.save.lastLevel] ? this.save.lastLevel : data.levelById[data.game.startingLevel] ? data.game.startingLevel : data.levels[0].id;
+    this.mapCache = {};
     this.state = 'title';
     this.godMode = false;
     this.debugRerolls = false;
@@ -102,18 +107,29 @@ export class Game {
 
     this.startTag = startTag;
     this.runSetup = setup;
-    this.shopBonus = shopBonus(this.save, this.data);
+    this.levelDef = this.data.levelById[this.levelId];
+    // Run rules (party size, unit pool, stat changes) from game.json and the level.
+    this.rules = resolveRules(this.data.game, this.levelDef);
+    this.shopBonus = this.rules.shopUpgrades ? shopBonus(this.save, this.data) : shopBonus({ shop: {} }, this.data);
+    // Enemy Strength / Enemy Spawns upgrades plus the rules' enemy bonuses (all additive).
+    const sb = this.shopBonus, re = this.rules.enemy;
+    this.enemyBonus = { hp: sb.enemyStrength + re.hp, damage: sb.enemyStrength + re.damage, spawns: sb.enemySpawns + re.spawns, rewards: sb.enemyStrength + re.rewards };
+    // Seeded so generated content (procedural maps, wave rolls) can be rebuilt from the seed.
+    this.seed = setup.seed ?? newSeed();
+    this.rng = makeRng(this.seed);
     this.favoredTag = rank(this.save, 'tagFavor') ? setup.favor ?? null : null;
     this.bannedTag = rank(this.save, 'tagBanish') && setup.banish !== startTag ? setup.banish ?? null : null;
     this.banished = new Set();
-    this.banishesLeft = this.shopBonus.banishes;
+    this.banishesLeft = this.rules.banishes ?? this.shopBonus.banishes;
     this.runGold = 0; this.goldBanked = 0; this.goldLost = 0; this.banked = false; this.recorded = false;
-    this.map = this.mapCache ??= await TileMap.load(this.data.level, this.data);
+    this.map = await this.loadMap(this.levelDef);
     this.map.flowFrom = -1;
     this.map.buildMeshes(this.scene);
     this.fx = new Fx(this.scene);
     this.partyBuffs = [];
     this.time = 0; this.kills = 0; this.level = 1; this.xp = 0;
+    const Mode = MODES[this.levelDef.mode.type];
+    this.mode = new Mode(this, this.levelDef.mode);
     this.combat = new Combat(this);
     this.party = new Party(this);
     this.enemies = new Enemies(this);
@@ -123,11 +139,9 @@ export class Game {
     this.xpToNext = this.xpForLevel(1);
     this.pendingLevelUps = 0;
     this.rerollsUsed = 0;
-    this.endless = false;
     this.survived = false;
-    this.nextExit = this.data.level.durationSeconds;
     // The starting unit avoids the banished tag (unless it also has the favored one) when it can.
-    let options = UNITS.filter(u => u.tags.includes(startTag));
+    let options = UNITS.filter(u => u.tags.includes(startTag) && this.rules.unitAllowed(u));
     const allowed = u => !u.tags.includes(this.bannedTag) || u.tags.includes(this.favoredTag);
     if (options.some(allowed)) options = options.filter(allowed);
     const first = options[Math.floor(this.rng() * options.length)];
@@ -137,19 +151,26 @@ export class Game {
     this.state = 'playing';
     this.hud.show(true);
     this.hud.toast(`${first.name} joins the party`);
+    this.mode.start();
   }
 
-  /** Clock used for enemy HP growth and spawn rates. Past the level's duration it can stop (scalingStopsAtDuration). */
-  scalingTime() {
-    const lvl = this.data.level;
-    return lvl.endless?.scalingStopsAtDuration ? Math.min(this.time, lvl.durationSeconds) : this.time;
+  /**
+   * The level's map. Bitmap maps are cached (they never change); a generated map would be built
+   * here from `subRng(this.seed, 'map')` (rng.js) instead, so a saved run can rebuild it from its seed.
+   */
+  async loadMap(level) {
+    return this.mapCache[level.id] ??= await TileMap.fromImage(level.id, level.map, this.data);
   }
+
+  /** The level picked in the menu. */
+  get selectedLevel() { return this.data.levelById[this.levelId]; }
 
   rerollsLeft() {
     const r = this.data.game.levelUpRerolls;
     if (this.debugRerolls) return Infinity;
     if (!r) return 0;
-    return r.unlimited ? Infinity : Math.max(0, r.perRun + this.shopBonus.rerolls - this.rerollsUsed);
+    if (r.unlimited) return Infinity;
+    return Math.max(0, (this.rules.rerolls ?? r.perRun + this.shopBonus.rerolls) - this.rerollsUsed);
   }
 
   tagName(id) { return TAG_BY_ID[id]?.name ?? id; }
@@ -165,7 +186,8 @@ export class Game {
   partyBuffTotal(stat) { let v = 0; for (const b of this.partyBuffs) if (b.stat === stat) v += b.value; return v; }
 
   /** Gold picked up this run (Gold Gain applies). Banked into the save when the run ends or is left. */
-  gainGold(v) { this.runGold += v * (1 + this.shopBonus.goldGain); }
+  gainGold(v) { this.runGold += v * this.goldMultiplier(); }
+  goldMultiplier() { return 1 + this.shopBonus.goldGain + this.rules.goldGain; }
 
   /** Notes the run's gold in the save (on focus loss), so closing the page mid-run counts as quitting. */
   noteUnbankedGold() {
@@ -187,10 +209,11 @@ export class Game {
   onEnemyKilled(e, src) {
     this.kills++;
     if (src?.unit?.stats) src.unit.stats.kills++;
-    this.gems.drop(e.x, e.y, e.xp * (1 + this.shopBonus.enemyStrength)); // Enemy Strength raises rewards
+    this.gems.drop(e.x, e.y, e.xp * (1 + this.enemyBonus.rewards)); // Enemy Strength raises rewards
     this.coins.onEnemyKilled(e);
     this.drops.onEnemyKilled(e);
     for (const u of this.party.units) u.def.onEnemyKilled?.(u, e, this.combat);
+    this.mode.onEnemyKilled?.(e);
   }
 
   onPartyWiped() { this.endRun(); }
@@ -212,8 +235,11 @@ export class Game {
     this.coins.update(dt);
     this.drops.update(dt);
     this.fx.update(dt);
+    // Wrapping maps: keep enemies and pickups on the map copy nearest the party.
+    this.map.rewrap([this.enemies.list, this.gems.list, this.coins.list, this.drops.list], this.party.x, this.party.y);
 
-    if (this.time >= this.nextExit) { this.offerExit(); return; }
+    this.mode.update(dt); // spawning, timed events, and the end of the run
+    if (this.state !== 'playing') return;
     if (this.pendingLevelUps > 0 && this.state === 'playing') this.openLevelUp();
   }
 
@@ -222,6 +248,7 @@ export class Game {
       const d = 40, flat = Math.cos(this.pitch) * d;
       this.camera.position.set(this.party.x + Math.sin(this.yaw) * flat, Math.sin(this.pitch) * d, this.party.y + Math.cos(this.yaw) * flat);
       this.camera.lookAt(this.party.x, 0, this.party.y);
+      this.map.render(this.party.x, this.party.y);
       this.enemies.render();
       this.gems.render();
       this.coins.render();
@@ -263,13 +290,14 @@ export class Game {
   showMainMenu() {
     this.state = 'title';
     this.hud.show(false);
-    const best = this.save.levels[this.data.level.id]?.bestSeconds ?? 0;
+    const lvl = this.selectedLevel, best = this.save.levels[lvl.id]?.bestSeconds ?? 0;
+    const several = this.data.levels.length > 1;
     this.menu.show({
       title: 'Test Game Please Ignore',
-      subtitle: `${esc(this.data.level.name)} · survive ${formatTime(this.data.level.durationSeconds)}${best ? ` · best ${formatTime(best)}` : ''}<br><span class="gold-text">${this.save.gold} gold</span>`,
+      subtitle: `${esc(lvl.name)} · ${MODES[lvl.mode.type].summary(lvl.mode)}${best ? ` · best ${formatTime(best)}` : ''}<br><span class="gold-text">${this.save.gold} gold</span>`,
       className: 'title',
       options: [
-        { html: '<div class="opt-title">Start Game</div><div class="opt-desc">Choose a starting tag</div>', onSelect: () => this.showTagSelect() },
+        { html: `<div class="opt-title">Start Game</div><div class="opt-desc">${several ? 'Choose a level and a starting tag' : 'Choose a starting tag'}</div>`, onSelect: () => (several ? this.showLevelSelect() : this.showTagSelect()) },
         { html: '<div class="opt-title">Formations</div><div class="opt-desc">Arrange where your units stand</div>', onSelect: () => this.showFormations() },
         { html: '<div class="opt-title">Shop</div><div class="opt-desc">Permanent upgrades, bought with gold</div>', onSelect: () => this.showShop(() => this.showMainMenu()) },
         { html: '<div class="opt-title">Settings</div><div class="opt-desc">Text size, camera and screen filters</div>', onSelect: () => this.showSettings(() => this.showMainMenu(), true) },
@@ -325,15 +353,36 @@ export class Game {
     return `<h3>${esc(f.name)}</h3>${formationSvg(f, { size: 260, count: this.maxPartySize() })}<p class="opt-desc">${esc(LAYOUT_BY_ID[f.layout]?.name ?? '')} · front is up</p>`;
   }
 
+  /** Level picker (shown when data/levels/index.json lists more than one). */
+  showLevelSelect() {
+    this.state = 'title';
+    const levels = this.data.levels;
+    this.menu.show({
+      title: 'Choose a level',
+      className: 'title',
+      onBack: () => this.showMainMenu(),
+      options: levels.map(l => {
+        const best = this.save.levels[l.id]?.bestSeconds ?? 0;
+        return {
+          html: `<div class="opt-head"><span class="opt-title">${esc(l.name)}</span><span class="opt-sub">${MODES[l.mode.type].summary(l.mode)}${best ? ` · best ${formatTime(best)}` : ''}</span></div>${l.description ? `<div class="opt-desc">${esc(l.description)}</div>` : ''}`,
+          onSelect: () => { this.levelId = l.id; this.save.lastLevel = l.id; writeSave(this.save); this.showTagSelect(); },
+        };
+      }),
+    });
+    this.menu.select(Math.max(0, levels.findIndex(l => l.id === this.levelId)));
+  }
+
   showTagSelect() {
     this.state = 'title';
+    const rules = resolveRules(this.data.game, this.selectedLevel);
+    const back = () => (this.data.levels.length > 1 ? this.showLevelSelect() : this.showMainMenu());
     this.menu.show({
       title: 'Choose a tag',
       subtitle: 'You start with a random unit that has it.',
       className: 'title',
-      onBack: () => this.showMainMenu(),
-      options: TAGS.map(t => ({
-        html: `<div class="opt-head"><span class="opt-title">${esc(t.name)}</span><span class="opt-sub">${UNITS.filter(u => u.tags.includes(t.id)).length} units</span></div>
+      onBack: back,
+      options: TAGS.filter(t => rules.startTagAllowed(t.id)).map(t => ({
+        html: `<div class="opt-head"><span class="opt-title">${esc(t.name)}</span><span class="opt-sub">${UNITS.filter(u => u.tags.includes(t.id) && rules.unitAllowed(u)).length} units</span></div>
                <div class="opt-flavor">${esc(t.description)}</div>${this.tierList(t)}`,
         onSelect: () => (rank(this.save, 'tagFavor') || rank(this.save, 'tagBanish') ? this.showRunSetup(t.id) : this.startRun(t.id)),
       })),
@@ -437,7 +486,7 @@ export class Game {
     const bannedTag = def => this.bannedTag && def.tags.includes(this.bannedTag);
     const w = def => (favored(def) && !bannedTag(def) ? FAVOR_WEIGHT : 1);
     const ok = def => !this.banished.has(def.id) && !skip.has(def.id);
-    if (!party.full) for (const def of UNITS) if (!party.has(def.id) && ok(def) && (!bannedTag(def) || favored(def))) pool.push({ type: 'recruit', def, key: def.id, w: w(def) });
+    if (!party.full) for (const def of UNITS) if (!party.has(def.id) && ok(def) && this.rules.unitAllowed(def) && (!bannedTag(def) || favored(def))) pool.push({ type: 'recruit', def, key: def.id, w: w(def) });
     for (const u of party.units) {
       if (u.level >= MAX_LEVEL || !ok(u.def)) continue;
       const caps = u.level === MAX_LEVEL - 1 ? u.def.capstones ?? [] : [];
@@ -456,7 +505,7 @@ export class Game {
     return offers;
   }
 
-  levelUpChoices() { return this.data.game.levelUpChoices + this.party.mods.extraChoices; }
+  levelUpChoices() { return (this.rules.levelUpChoices ?? this.data.game.levelUpChoices) + this.party.mods.extraChoices; }
 
   /** how: 'new' (a fresh level-up), 'reroll' (new offers, same level-up) or 'keep' (after a banish). */
   openLevelUp(how = 'new') {
@@ -493,7 +542,7 @@ export class Game {
         };
       }
       if (o.type === 'gold') {
-        const amount = this.goldOfferAmount(), shown = Math.floor(amount * (1 + this.shopBonus.goldGain));
+        const amount = this.goldOfferAmount(), shown = Math.floor(amount * this.goldMultiplier());
         return {
           html: `<div class="opt-head"><span class="opt-title">Pile of Gold</span><span class="opt-sub">Gold</span></div><div class="opt-desc"><span class="gold-text">+${shown} gold</span>, kept after the run for the shop.</div>`,
           onSelect: () => { this.gainGold(amount); this.hud.toast(`+${shown} gold`); this.finishLevelUp(); },
@@ -730,7 +779,7 @@ export class Game {
   recordRunOnce() {
     if (this.recorded) return;
     this.recorded = true;
-    this.save = recordRun(this.save, { levelId: this.data.level.id, startTag: this.startTag, seconds: this.time, kills: this.kills, level: this.level, won: this.survived });
+    this.save = recordRun(this.save, { levelId: this.levelDef.id, startTag: this.startTag, seconds: this.time, kills: this.kills, level: this.level, won: this.survived });
   }
 
   /**
@@ -766,20 +815,22 @@ export class Game {
     writeSave(this.save);
   }
 
-  /** At the level's end, and every few minutes after in endless: finish now or keep going. */
-  offerExit() {
+  /**
+   * The mode reached a point where the run can end well (survival: the level's time, then every few
+   * minutes in endless): finish now, or keep going if `endlessAllowed` (next chance at `nextExit`).
+   */
+  offerExit({ endlessAllowed = false, nextExit = null } = {}) {
     const first = !this.survived;
     this.survived = true;
     this.state = 'exit';
-    this.nextExit = this.time + ENDLESS_EXIT_EVERY;
     const pct = Math.round((1 - QUIT_GOLD_KEEP) * 100);
     const options = [{
       html: `<div class="opt-title">Finish run</div><div class="opt-desc">Collects every coin and XP gem on the floor; leftover level-ups become piles of gold.</div>`,
       onSelect: () => this.finishRun(),
     }];
-    if (this.data.level.endless?.allowed) options.push({
-      html: `<div class="opt-title">Keep going</div><div class="opt-desc">Enemies keep getting stronger. Next chance to leave at ${formatTime(this.nextExit)}; if your party falls first, ${pct}% of this run's gold is lost.</div>`,
-      onSelect: () => { this.endless = true; this.resume(); },
+    if (endlessAllowed) options.push({
+      html: `<div class="opt-title">Keep going</div><div class="opt-desc">Enemies keep getting stronger.${nextExit != null ? ` Next chance to leave at ${formatTime(nextExit)};` : ''} if your party falls first, ${pct}% of this run's gold is lost.</div>`,
+      onSelect: () => { this.mode.continueEndless?.(); this.resume(); },
     });
     this.menu.show({
       title: first ? 'You survived!' : `${formatTime(this.time)} survived`,

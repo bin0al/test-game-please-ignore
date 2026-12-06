@@ -1,0 +1,36 @@
+{
+  "id": "field",
+  "name": "Open Field",
+  "description": "Test map: no outer walls; walk off one edge and come back on the other.",
+  "map": {
+    "image": "./data/maps/field.png",
+    "wrap": true,
+    "legend": {
+      "#000000": "wall",
+      "#ffffff": "floor",
+      "#00ff00": "playerStart"
+    },
+    "tiles": {
+      "floor":       { "walkable": true },
+      "wall":        { "walkable": false, "height": 1.0 },
+      "playerStart": { "walkable": true, "playerStart": true }
+    }
+  },
+  "mode": {
+    "type": "survival",
+    "durationSeconds": 600,
+    "endless": { "allowed": true, "scalingStopsAtDuration": false },
+    "enemyHpGrowthPerMinute": 0.12,
+    "maxEnemies": 350,
+    "spawns": [
+      { "enemy": "drifter",  "fromSecond": 0,   "toSecond": 600, "perSecondStart": 0.7,  "perSecondEnd": 4.0, "keepsGrowing": true },
+      { "enemy": "skitter",  "fromSecond": 60,  "toSecond": 600, "perSecondStart": 0.2,  "perSecondEnd": 2.0, "keepsGrowing": true },
+      { "enemy": "brick",    "fromSecond": 120, "toSecond": 600, "perSecondStart": 0.1,  "perSecondEnd": 1.2, "keepsGrowing": true }
+    ],
+    "events": [
+      { "atSecond": 240, "announce": "A Monolith approaches", "spawn": [{ "enemy": "monolith", "count": 1 }] },
+      { "atSecond": 480, "announce": "Monoliths approach", "spawn": [{ "enemy": "monolith", "count": 3 }] }
+    ]
+  },
+  "rules": {}
+}

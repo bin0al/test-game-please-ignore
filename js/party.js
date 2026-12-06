@@ -1,13 +1,13 @@
-// The party: up to `maxSize` (MAX_PARTY plus Party Size upgrades) recruited units that move together around a leader point the
+// The party: up to `maxSize` (MAX_PARTY plus Party Size upgrades, or the run rules' cap) recruited units that move together around a leader point the
 // player steers. Each unit has its own HP, level, buffs and attack. The run ends when the last
 // unit falls. Tag counts (unique units per tag) drive the synergies in tags.js.
 import * as THREE from 'three';
 import { computeMods } from './tags.js';
 import { applyShopMods } from './shop.js';
+import { applyRuleMods } from './rules.js';
 import { formationOffsets } from './formation.js';
 
 export const MAX_PARTY = 7;      // before Party Size upgrades
-const PARTY_CAP = 10;            // most units any party can hold (formation slots and HP bars)
 export const MAX_LEVEL = 5;
 const LEVEL_DAMAGE = 0.3, LEVEL_HP = 0.2;
 
@@ -224,14 +224,14 @@ export class Party {
     this.counts = {};
     this.formation = null;
     this.offsets = [];
-    this.mods = applyShopMods(computeMods({}), g.shopBonus);
-    this.maxSize = MAX_PARTY + g.shopBonus.partySize;
+    this.mods = applyRuleMods(applyShopMods(computeMods({}), g.shopBonus), g.rules);
+    this.maxSize = g.rules?.maxPartySize ?? MAX_PARTY + g.shopBonus.partySize;
     this.statsDirty = false;
     this.cleanseTimer = 0;
     this.hurtColor = g.data.color('playerDamaged').three;
     // Health bars over hurt units.
     const bar = (color, order) => {
-      const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false }), PARTY_CAP);
+      const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false }), Math.max(1, this.maxSize));
       m.frustumCulled = false; m.renderOrder = order; m.count = 0;
       g.scene.add(m);
       return m;
@@ -306,7 +306,7 @@ export class Party {
     this.counts = counts;
     this.hasAttacker = this.units.some(u => !u.def.support);
     const before = this.mods;
-    this.mods = applyShopMods(computeMods(counts), this.g.shopBonus);
+    this.mods = applyRuleMods(applyShopMods(computeMods(counts), this.g.shopBonus), this.g.rules);
     // Buffs made permanent by Enchanting go back to timed ones if that synergy is lost.
     if (before.permanentBuffs && !this.mods.permanentBuffs)
       for (const u of this.units) for (const b of [...u.buffs, ...u.hots]) if (b.remaining === Infinity) b.remaining = b.duration;

@@ -1,4 +1,4 @@
-// Enemies: spawning from the level's timeline, flow-field movement, contact damage, rendering.
+// Enemies: spawning (the run's mode decides what and when), flow-field movement, contact damage, rendering.
 // One InstancedMesh per enemy type, plus one shared InstancedMesh for all fake shadows.
 import * as THREE from 'three';
 import { SpatialHash } from './spatial.js';
@@ -15,8 +15,7 @@ export class Enemies {
     this.list = [];
     this.hash = new SpatialHash(2);
     this.nextId = 1;
-    this.spawnAcc = {};
-    const cap = g.data.level.maxEnemies;
+    const cap = g.mode.maxEnemies;
     this.meshes = {};
     for (const def of Object.values(g.data.enemyById)) {
       const make = GEOMETRY[def.shape];
@@ -54,16 +53,15 @@ export class Enemies {
     this._near = [];
   }
 
-  reset() { this.list = []; this.spawnAcc = {}; this.hash.clear(); }
+  reset() { this.list = []; this.hash.clear(); }
 
   spawn(def, x, y) {
     const g = this.g;
-    const growth = 1 + (g.data.level.enemyHpGrowthPerMinute ?? 0) * (g.scalingTime() / 60);
-    const strength = 1 + g.shopBonus.enemyStrength; // Enemy Strength upgrade: more HP and damage
-    const hp = def.hp * growth * strength;
+    // Enemy Strength upgrade and run rules: more HP and damage. The mode adds HP growth over time.
+    const hp = def.hp * g.mode.enemyHpGrowth() * (1 + g.enemyBonus.hp);
     const e = {
       id: this.nextId++, def, x, y, hp, maxHp: hp, radius: def.size, speed: def.moveSpeed, armor: def.armor,
-      damage: def.damage * strength, xp: def.xp, flash: 0, dead: false, phase: g.rng() * 10,
+      damage: def.damage * (1 + g.enemyBonus.damage), xp: def.xp, flash: 0, dead: false, phase: g.rng() * 10,
       // statuses (see combat.js)
       dots: { burn: null, poison: null }, chill: null, paralyzed: 0, speedMultiplier: 1,
       // Shaman effects: permanent multipliers and timed behaviors
@@ -83,32 +81,16 @@ export class Enemies {
   /** Damage an enemy deals on contact (Shaman can raise or lower it). */
   contactDamage(e) { return e.damage * e.powerPerm * (e.empower > 0 ? 1.5 : 1); }
 
-  updateSpawning(dt) {
-    const g = this.g;
-    const lvl = g.data.level, more = 1 + g.shopBonus.enemySpawns; // Enemy Spawns upgrade
-    const cap = Math.round(lvl.maxEnemies * more);
-    if (this.list.length >= cap) return;
-    // Spawn just outside the visible area.
-    const view = g.viewRadius();
-    const t = g.scalingTime();
-    for (const s of lvl.spawns) {
-      // keepsGrowing: past toSecond the rate keeps climbing at the same slope (long and endless runs).
-      if (t < s.fromSecond || (t > s.toSecond && !s.keepsGrowing)) continue;
-      const k = (t - s.fromSecond) / Math.max(1, s.toSecond - s.fromSecond);
-      const rate = (s.perSecondStart + (s.perSecondEnd - s.perSecondStart) * k) * more;
-      this.spawnAcc[s.enemy] = (this.spawnAcc[s.enemy] ?? 0) + rate * dt;
-      while (this.spawnAcc[s.enemy] >= 1 && this.list.length < cap) {
-        this.spawnAcc[s.enemy] -= 1;
-        const pt = g.map.spawnPoint(g.party.x, g.party.y, view + 1, view + 4, g.rng);
-        if (pt) this.spawn(g.data.enemyById[s.enemy], pt.x, pt.y);
-      }
-    }
+  /** Spawns one enemy just outside the visible area, at a walkable spot the party can reach. */
+  spawnOffscreen(def) {
+    const g = this.g, view = g.viewRadius();
+    const pt = g.map.spawnPoint(g.party.x, g.party.y, view + 1, view + 4, g.rng);
+    return pt ? this.spawn(def, pt.x, pt.y) : null;
   }
 
   update(dt) {
     const g = this.g, party = g.party, map = g.map, k = g.combat;
     map.updateFlow(party.x, party.y);
-    this.updateSpawning(dt);
 
     // Statuses first (they can kill)
     for (const e of this.list) if (!e.dead) k.tickEnemy(e, dt);

@@ -5,7 +5,8 @@ export class SpatialHash {
     this.buckets = new Map();
     this.used = [];
   }
-  key(cx, cy) { return (cx + 2048) * 8192 + (cy + 2048); }
+  // Room for about a million cells each way (wrapping maps let the party walk forever).
+  key(cx, cy) { return (cx + 1048576) * 2097152 + (cy + 1048576); }
   clear() {
     for (const b of this.used) b.length = 0;
     this.used.length = 0;

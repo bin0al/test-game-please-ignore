@@ -155,7 +155,7 @@ export class Coins {
   onEnemyKilled(e) {
     const g = this.g, base = e.def.goldChance ?? 0;
     if (!base || !e.def.gold) return;
-    const chance = base * (1 + g.shopBonus.enemyStrength);
+    const chance = base * (1 + g.enemyBonus.rewards);
     const rolls = Math.floor(chance) + (g.rng() < chance % 1 ? 1 : 0);
     if (rolls) this.drop(e.x, e.y, e.def.gold * rolls);
   }
@@ -283,7 +283,7 @@ export class Drops {
   /** Rolls the drop table for a dead enemy (Item Drop Chance and Enemy Strength raise the chance). */
   onEnemyKilled(e) {
     const s = this.g.shopBonus;
-    const chance = (e.def.dropChance ?? 0) * (1 + s.dropChance + s.enemyStrength);
+    const chance = (e.def.dropChance ?? 0) * (1 + s.dropChance + this.g.enemyBonus.rewards);
     if (!chance || this.g.rng() >= chance) return;
     let rolls = 1, made = 0;
     const max = this.defs.maxPerKill ?? 8;

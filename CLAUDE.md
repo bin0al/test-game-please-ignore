@@ -8,6 +8,7 @@ tooling minimal: environment/workflow overhead has hurt motivation on past proje
 
 Travis's design notes: `docs/Design.md` (read it before design-related work; it wins over this file).
 Content reference: `docs/content-schema.md` (keep it in sync with the engine).
+Maps, modes and run rules plan: `docs/maps-and-modes.md`.
 Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sheet).
 
 ## Requirements
@@ -26,7 +27,8 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
 - `.nojekyll` is at the repo root; keep it.
 - Local dev: `npm run dev` (browser-sync with live reload on port 3000).
 - `js/`: `main` boot, `game` state machine, run setup and level-up offers, `data` JSON loading
-  and validation, `party` (units, HP, levels, buffs, formation), `tags` (synergy tiers -> `mods`),
+  and validation, `modes/` (one file per game mode: pacing and run end; Survival for now), `rules`
+  (per-level run options: party size, unit pool, stat and enemy changes), `rng` (seeded run RNG), `party` (units, HP, levels, buffs, formation), `tags` (synergy tiers -> `mods`),
   `units/` (one file per unit, plus `kit` model helpers and `common` shared attacks), `combat`
   (targeting, damage pipeline, DoTs/chill/chains/blasts/zones/projectiles, heals and buffs),
   `enemies`, `person` (base body model), `pickups` (XP gems, gold coins and item drops), `shop` (permanent upgrades), `formation` (layouts, saved formations, unit offsets) and
@@ -55,7 +57,8 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
   attack logic and model. Shared mechanics (and every synergy) live in `combat.js` helpers so
   units get them for free. Keep tunable numbers easy to find in each unit file.
 - Enemies, drops, levels, palette and game settings stay small JSON files in `data/`.
-  Maps are PNGs read pixel by pixel through each level's color legend.
+  A level is `map` + `mode` + `rules`; levels are listed in `data/levels/index.json`.
+  Maps are PNGs read pixel by pixel through each level's color legend, and may wrap at the edges.
 - Every hit carries `src = { unit }` so kills and effects know which unit caused them.
 
 ## Settled design decisions

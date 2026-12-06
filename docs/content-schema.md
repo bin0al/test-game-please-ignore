@@ -14,8 +14,36 @@ warnings (a note in the corner says how many).
 | `data/enemies.json` | Enemy types, including `dropChance` (0–1, items), `goldChance` (0–1) and `gold` (coin value), and `boss` (shrugs off paralysis and instant kills) |
 | `data/shop.json` | Permanent upgrades: price per rank, bonus per rank |
 | `data/drops.json` | Item drops: the drop table and what each pickup does |
-| `data/levels/<id>.json` | Map image, color legend, tile types, spawn timeline (a spawn with `keepsGrowing` keeps ramping up past its `toSecond`; `endless.scalingStopsAtDuration` freezes all scaling at the level's end) |
+| `data/levels/index.json` | The levels, in menu order (`startingLevel` in `game.json` is the default pick) |
+| `data/levels/<id>.json` | One level: `map`, `mode` and `rules` (see Levels below) |
 | `data/maps/<id>.png` | One pixel per tile, read through the level's legend |
+
+## Levels (`data/levels/<id>.json`)
+
+A level is a map, a game mode and optional run rules. The plan for future map types and modes is
+in `docs/maps-and-modes.md`.
+
+```json
+{ "id": "demo", "name": "Proving Grounds", "description": "...",
+  "map":   { "image": "./data/maps/demo.png", "wrap": false, "legend": { "#000000": "wall" },
+             "tiles": { "wall": { "walkable": false, "height": 1 } } },
+  "mode":  { "type": "survival", ... },
+  "rules": {} }
+```
+
+- `map.legend` maps pixel colors to tile ids; `map.tiles` defines them: `walkable`, `height`
+  (walls), `playerStart`, and `marker` (a name; the map collects those spots into
+  `map.markers[name]` for modes to use). Colors missing from the legend become walls.
+- `map.wrap`: `true` makes the map tile endlessly (walk off one edge, come back on the other);
+  keep wrapping maps at least ~64 tiles each way. `false` makes the edge an invisible wall.
+- `mode.type` picks the mode in `js/modes/`. **Survival** (`survival`): `durationSeconds`,
+  `endless` (`allowed`; `scalingStopsAtDuration` freezes all scaling at the level's end),
+  `enemyHpGrowthPerMinute`, `maxEnemies`, `spawns` (a spawn with `keepsGrowing` keeps ramping up
+  past its `toSecond`) and `events` (`{ atSecond, announce, spawn: [{ enemy, count }] }`: an
+  announcement and a burst of enemies just off screen, for bosses and ambushes).
+- `rules`: run options such as `maxPartySize`, `units.only`/`exclude`, `startTags.only`/`exclude`,
+  `partyMods`, `enemy.hp`, `shopUpgrades: false`. The full list is in `js/rules.js` and
+  `docs/maps-and-modes.md`. `game.json` can hold a `rules` block that applies to every level.
 
 ## Numbers and stacking
 
