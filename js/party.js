@@ -59,6 +59,7 @@ export class Unit {
     this.state = {};    // free space for each unit's own logic
     this.src = { unit: this };
     this.stats = g.party.statsFor(def);
+    delete this.stats.capstone; // a re-recruit starts over
     this.struggleTimer = 0.5;
     this.capstone = null; // the final-level upgrade chosen for this unit (see Party.applyCapstone)
     this.hp = this.maxHp;
@@ -77,8 +78,9 @@ export class Unit {
     this.g.scene.add(this.model.group);
   }
 
-  // Identity: the unit's own values, which a capstone can change (name, text, tags).
-  get name() { return this.capstone?.name ?? this.def.name; }
+  // Identity: the unit's own values. A capstone keeps the name (its own name shows as a subtitle)
+  // but can change the text and tags.
+  get name() { return this.def.name; }
   get ability() { return this.capstone?.ability ?? this.def.ability; }
   get description() { return this.capstone?.description ?? this.def.description; }
   /** Base tags plus any a capstone adds, minus any it removes. Synergy counts use these. */
@@ -282,14 +284,15 @@ export class Party {
   }
 
   /**
-   * Gives a unit its final-level upgrade: one of def.capstones, { id, name, ability, description,
-   * addTags, removeTags, apply(unit, combat) }. It levels the unit up, can change its name, text,
+   * Gives a unit its final-level upgrade: one of def.capstones, { id, name, summary, ability,
+   * description, addTags, removeTags, apply(unit, combat) }. It levels the unit up, can change its text,
    * tags (so synergies recount) and look (the model is rebuilt), and runs apply() for anything else.
    * Attack code can check unit.capstone?.id.
    */
   applyCapstone(unit, capstone) {
     this.levelUp(unit);
     unit.capstone = capstone;
+    unit.stats.capstone = capstone.name; // run stats remember it after the unit falls
     unit.buildModel();
     capstone.apply?.(unit, this.g.combat);
     this.recount();

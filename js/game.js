@@ -393,13 +393,15 @@ export class Game {
     });
   }
 
-  /** Tag chips for a unit (a def, or a party unit whose capstone may change its tags); `adding`
-   * shows what the party's count becomes if it joins. */
+  /** Tag chips for a unit (a def, or a party unit whose capstone may change its tags). `adding`:
+   * true (it joins: every tag counts +1) or a list of tags it gains (a capstone). */
   unitTags(def, adding) {
     return `<div class="tags">${def.tags.map(id => {
-      const t = TAG_BY_ID[id], now = this.party.counts[id] ?? 0, next = adding ? now + 1 : now;
-      const hitsTier = adding && TIER_COUNTS.includes(next);
-      return `<span class="tag ${hitsTier ? 'hot' : ''}">${esc(t.name)} ${adding ? `${now}→${next}` : now}</span>`;
+      const t = TAG_BY_ID[id], now = this.party.counts[id] ?? 0;
+      const gains = adding === true || (Array.isArray(adding) && adding.includes(id));
+      const next = gains ? now + 1 : now;
+      const hitsTier = gains && TIER_COUNTS.includes(next);
+      return `<span class="tag ${hitsTier ? 'hot' : ''}">${esc(t.name)} ${gains ? `${now}→${next}` : now}</span>`;
     }).join('')}</div>`;
   }
 
@@ -424,7 +426,9 @@ export class Game {
 
   /**
    * Units first (banished units and the banished tag left out, the favored tag weighted up; a unit
-   * with both the favored and the banished tag stays in at the normal rate);
+   * with both the favored and the banished tag stays in at the normal rate). A unit one level short
+   * of the cap offers each of its capstones as its own card instead of a plain level-up (Tag Banish
+   * doesn't touch them; Tag Favor counts the tags a capstone adds);
    * ground items and a pile of gold only fill slots no unit can. `skip`: offer keys already shown.
    */
   offers(n, skip = new Set()) {
@@ -434,7 +438,15 @@ export class Game {
     const w = def => (favored(def) && !bannedTag(def) ? FAVOR_WEIGHT : 1);
     const ok = def => !this.banished.has(def.id) && !skip.has(def.id);
     if (!party.full) for (const def of UNITS) if (!party.has(def.id) && ok(def) && (!bannedTag(def) || favored(def))) pool.push({ type: 'recruit', def, key: def.id, w: w(def) });
-    for (const u of party.units) if (u.level < MAX_LEVEL && ok(u.def)) pool.push({ type: 'level', unit: u, def: u.def, key: u.def.id, w: w(u.def) });
+    for (const u of party.units) {
+      if (u.level >= MAX_LEVEL || !ok(u.def)) continue;
+      const caps = u.level === MAX_LEVEL - 1 ? u.def.capstones ?? [] : [];
+      if (!caps.length) { pool.push({ type: 'level', unit: u, def: u.def, key: u.def.id, w: w(u) }); continue; }
+      for (const cap of caps) {
+        const key = `${u.def.id}:${cap.id}`;
+        if (!skip.has(key)) pool.push({ type: 'capstone', unit: u, def: u.def, cap, key, w: w({ tags: [...u.tags, ...(cap.addTags ?? [])] }) });
+      }
+    }
     const offers = this.weightedPick(pool, n);
     if (offers.length < n) {
       const filler = Object.entries(this.data.drops.pickups).map(([id, def]) => ({ type: 'item', id, def, key: id }));
@@ -469,6 +481,17 @@ export class Game {
                <div class="opt-desc up">${esc(levelUpText(o.unit.def, o.unit.level))}</div>${this.unitTags(o.unit, false)}`,
         onSelect: () => { party.levelUp(o.unit); this.finishLevelUp(); },
       };
+      if (o.type === 'capstone') {
+        const c = o.cap, after = { tags: [...new Set([...o.unit.tags, ...(c.addTags ?? [])])].filter(t => !c.removeTags?.includes(t)) };
+        return {
+          html: `<div class="opt-head"><span class="opt-title">${esc(o.unit.name)}</span><span class="opt-sub new">Lv ${o.unit.level} → ${o.unit.level + 1} · Capstone</span></div>
+                 <div class="opt-capstone">${esc(c.name)}</div>${c.summary ? `<div class="opt-desc up">${esc(c.summary)}</div>` : ''}
+                 <div class="opt-desc">${esc(c.ability ?? o.unit.ability)}</div>${c.description ? `<div class="opt-flavor">${esc(c.description)}</div>` : ''}
+                 ${this.unitTags(after, c.addTags ?? [])}`,
+          onSelect: () => { party.applyCapstone(o.unit, c); this.finishLevelUp(); },
+          aside: this.tagSummary({ tags: c.addTags ?? [] }),
+        };
+      }
       if (o.type === 'gold') {
         const amount = this.goldOfferAmount(), shown = Math.floor(amount * (1 + this.shopBonus.goldGain));
         return {
@@ -504,17 +527,23 @@ export class Game {
     if (focus) this.menu.select(focus);
   }
 
-  /** Banish mode: A on an offered unit removes it from the run and fills its slot with a new offer. */
+  /**
+   * Banish mode: A on an offered unit removes it from the run (every card for it, capstones too)
+   * and fills its slots with new offers.
+   */
   showBanish() {
     const back = () => this.openLevelUp('keep');
-    const options = this.currentOffers.map((o, i) => (o.type === 'recruit' || o.type === 'level') && {
-      html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">Banish</span></div><div class="opt-desc">${esc(o.def.ability)}</div>`,
+    const seen = new Set();
+    const options = this.currentOffers.map(o => ['recruit', 'level', 'capstone'].includes(o.type) && !seen.has(o.def.id) && seen.add(o.def.id) && {
+      html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">Banish</span></div><div class="opt-desc">${esc(o.unit?.ability ?? o.def.ability)}</div>`,
       onSelect: () => {
         this.banished.add(o.def.id);
         this.banishesLeft--;
-        const shown = new Set(this.currentOffers.map(x => x.key));
-        const [fresh] = this.offers(1, shown);
-        if (fresh) this.currentOffers[i] = fresh; else this.currentOffers.splice(i, 1);
+        for (let i = this.currentOffers.length - 1; i >= 0; i--) {
+          if (this.currentOffers[i].def?.id !== o.def.id || this.currentOffers[i].type === 'item') continue;
+          const [fresh] = this.offers(1, new Set(this.currentOffers.map(x => x.key)));
+          if (fresh) this.currentOffers[i] = fresh; else this.currentOffers.splice(i, 1);
+        }
         this.hud.toast(`${o.def.name} banished for this run`);
         back();
       },
@@ -549,7 +578,7 @@ export class Game {
 
   /** Party and synergy details, shown when paused. */
   partyDetails() {
-    const units = this.party.units.map(u => `<div class="pause-item"><b>${esc(u.name)}</b> <span>Lv ${u.level} · ${Math.ceil(u.hp * 10) / 10}/${Math.round(u.maxHp * 10) / 10} HP</span>
+    const units = this.party.units.map(u => `<div class="pause-item"><b>${esc(u.name)}</b> <span>Lv ${u.level}${u.capstone ? ` · <i class="capstone-name">${esc(u.capstone.name)}</i>` : ''} · ${Math.ceil(u.hp * 10) / 10}/${Math.round(u.maxHp * 10) / 10} HP</span>
       <div class="opt-desc">${esc(u.ability)}</div>${this.statsLine(u.stats)}${this.unitTags(u, false)}</div>`).join('');
     const tags = TAGS.filter(t => this.party.counts[t.id]).sort((a, b) => this.party.counts[b.id] - this.party.counts[a.id])
       .map(t => `<div class="pause-item"><b>${esc(t.name)}</b> <span>${this.party.counts[t.id]}</span>${this.tierList(t, this.party.counts[t.id])}</div>`).join('');
@@ -574,7 +603,7 @@ export class Game {
     const alive = new Set(this.party.units.map(u => u.def.id)), wiped = !alive.size;
     return `<div class="run-stats"><h3>Party stats</h3><div class="run-grid">${rows.map(s => {
       const gone = !wiped && !alive.has(s.def.id);
-      return `<div class="pause-item ${gone ? 'gone' : ''}"><b>${esc(s.def.name)}</b>${gone ? ' <span>fallen</span>' : ''}${this.statsLine(s)}</div>`;
+      return `<div class="pause-item ${gone ? 'gone' : ''}"><b>${esc(s.def.name)}</b>${s.capstone ? ` <span class="capstone-name">${esc(s.capstone)}</span>` : ''}${gone ? ' <span>fallen</span>' : ''}${this.statsLine(s)}</div>`;
     }).join('')}</div>
       <p class="stats-key"><span class="st-dmg">damage</span> dealt by its own attacks · <span class="st-enabled">enabled</span> dealt through its enchantments · <span class="st-heal">healed</span> HP restored</p></div>`;
   }

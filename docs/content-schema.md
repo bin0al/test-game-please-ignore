@@ -47,7 +47,7 @@ Each file default-exports one plain object. Copy a similar unit to start a new o
 | `model(g, unit)` | Builds the look from `js/units/kit.js` helpers and returns the person model. `unit.capstone` is set when a capstone changes the look (the model is rebuilt) |
 | `levelBonus(level)` | Optional: totals `{ damage, hp, power }` (fractions) at that level, replacing the generic +30% damage/power and +20% HP per level |
 | `levelUpText(level)` | Optional: the level-up card's text for going from `level` to the next |
-| `capstones` | Planned: final-level upgrades, `[{ id, name, ability, description, addTags, removeTags, apply(u, k) }]`, given with `party.applyCapstone(unit, capstone)` |
+| `capstones` | Optional final-level upgrades, `[{ id, name, summary, ability, description, addTags, removeTags, apply(u, k) }]`. A unit at level 4 is offered one level-up card per capstone (instead of its plain level card); picking one calls `party.applyCapstone(unit, capstone)`. The unit keeps its name and shows the capstone's `name` as a subtitle; `summary` is a short line on the card; `ability`/`description` replace the unit's own if given. Units without capstones get a plain level 5 |
 | `attack(u, k)` | Called when the cooldown is ready. Return `true` if it fired, `false` to try again shortly |
 | `init(u, k)`, `update(u, k, dt)`, `animate(u, dt)` | Optional setup, per-frame logic and per-frame visuals |
 | `onEnemyKilled(u, e, k)` | Any enemy died |
@@ -55,7 +55,7 @@ Each file default-exports one plain object. Copy a similar unit to start a new o
 | `onAllyDied(u, ally, k)` | An ally died |
 
 Inside a unit, `u` is the unit (`u.dmg(x)`, `u.power(x)`, `u.range(x)`, `u.face(x, y)`, `u.state`
-for its own memory, `u.tags`/`u.name`/`u.ability`, which a capstone can change, and `u.capstone`) and `k` is the combat toolkit in `js/combat.js`: targeting (`nearest`,
+for its own memory, `u.tags`/`u.ability`/`u.description`, which a capstone can change, and `u.capstone`) and `k` is the combat toolkit in `js/combat.js`: targeting (`nearest`,
 `random`, `strongest`, `densest`), `hit`, `applyDot`, `chill`, `paralyze`, `chain`, `explode`,
 `zone`, `projectile`, `lineHits`, `heal`, `healOverTime` and `buff`. Synergies are applied inside
 those helpers, so a unit gets them automatically (for example, `explode` adds the area bonus and the
