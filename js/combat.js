@@ -231,7 +231,9 @@ export class Combat {
   /**
    * Area damage. radius gets the party's area bonus. A Demolitionist source with the 4-tag
    * synergy splits into 5 smaller blasts scattered over the area.
-   * opts: { color, onEnemy(e), ignoreArmor, noSplit }
+   * opts: { color, onEnemy(e), ignoreArmor, noSplit, onBlast(x, y, scale) }. onBlast runs once per
+   * blast (5 times when split, with scale = SPLIT_RADIUS), so lingering effects a blast leaves
+   * behind (gas clouds, burning ground) split along with it.
    */
   explode(x, y, radius, damage, src, opts = {}) {
     const m = this.mods, g = this.g;
@@ -239,9 +241,11 @@ export class Combat {
     if (!opts.noSplit && m.demolitionistSplit && src?.unit?.hasTag('demolitionist')) {
       for (let i = 0; i < 5; i++) {
         const a = g.rng() * TAU, d = Math.sqrt(g.rng()) * r;
-        this.blast(x + Math.cos(a) * d, y + Math.sin(a) * d, r * SPLIT_RADIUS, damage, src, opts);
+        const bx = x + Math.cos(a) * d, by = y + Math.sin(a) * d;
+        this.blast(bx, by, r * SPLIT_RADIUS, damage, src, opts);
+        opts.onBlast?.(bx, by, SPLIT_RADIUS);
       }
-    } else this.blast(x, y, r, damage, src, opts);
+    } else { this.blast(x, y, r, damage, src, opts); opts.onBlast?.(x, y, 1); }
   }
 
   blast(x, y, r, damage, src, opts) {
@@ -390,6 +394,16 @@ export class Combat {
     if (!silent) this.g.fx.ring(target.x, target.y, 0.9, this.colors.heal, 0.4);
     credit(source, 'healing', target.hp - before);
     return target.hp - before;
+  }
+
+  /**
+   * Heal over time on a unit, cast by a unit. Like buffs, Enchanting synergies make it stronger and
+   * longer, and can make it last until its caster dies or leaves. Ticks go through heal().
+   */
+  healOverTime(target, { total, duration, source }) {
+    if (!target?.alive) return;
+    const m = this.mods, d = duration * (1 + m.buffDuration);
+    target.hots.push({ perSecond: total / duration * (1 + m.buffStrength), duration: d, remaining: m.permanentBuffs ? Infinity : d, source });
   }
 
   /**

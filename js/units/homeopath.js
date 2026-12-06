@@ -21,7 +21,7 @@ export default {
     if (!target) return false;
     u.face(target.x, target.y);
     const total = u.power(8);
-    target.hots.push({ perSecond: total / 20, remaining: 20, source: u });
+    k.healOverTime(target, { total, duration: 20, source: u });
     k.g.fx.ring(target.x, target.y, 0.9, k.colors.heal, 0.6);
     return true;
   },

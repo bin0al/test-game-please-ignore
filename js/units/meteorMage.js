@@ -26,10 +26,13 @@ export default {
       x: tx - 2.5, y: ty - 1.5, shape: 'rock', color: ok(40, 0.7, 0.5), spin: 6,
       lob: { x: tx, y: ty, seconds: 0.7, peak: 0, startHeight: 10 },
       onEnd() {
-        k.explode(tx, ty, 1.8, u.dmg(5), u.src, { color: k.colors.burn });
-        k.zone({
-          x: tx, y: ty, radius: 1.4, duration: 4, interval: 0.5, color: k.colors.burn,
-          onTick: (z, list) => { for (const e of list) k.applyDot(e, 'burn', u.dmg(1.2), 2, u.src); },
+        // Each blast leaves burning ground (Demolitionist's split makes several smaller patches).
+        k.explode(tx, ty, 1.8, u.dmg(5), u.src, {
+          color: k.colors.burn,
+          onBlast: (x, y, s) => k.zone({
+            x, y, radius: 1.4 * s, duration: 4, interval: 0.5, color: k.colors.burn,
+            onTick: (z, list) => { for (const e of list) k.applyDot(e, 'burn', u.dmg(1.2), 2, u.src); },
+          }),
         });
       },
     });

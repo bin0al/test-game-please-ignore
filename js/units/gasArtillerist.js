@@ -26,10 +26,13 @@ export default {
     k.projectile({
       x: u.x, y: u.y, shape: 'shell', color: ok(100, 0.1, 0.4), lob: { x: tx, y: ty, seconds: 1, peak: 4 },
       onEnd() {
-        k.explode(tx, ty, 1.4, u.dmg(3), u.src, { color: ok(70, 0.3, 0.6) });
-        k.zone({
-          x: tx, y: ty, radius: 2, duration: 6, interval: 0.5, color: k.colors.poison,
-          onTick: (z, list) => { for (const e of list) k.applyDot(e, 'poison', u.dmg(0.8), 3, u.src); },
+        // Each blast leaves a gas cloud (Demolitionist's split makes several smaller ones).
+        k.explode(tx, ty, 1.4, u.dmg(3), u.src, {
+          color: ok(70, 0.3, 0.6),
+          onBlast: (x, y, s) => k.zone({
+            x, y, radius: 2 * s, duration: 6, interval: 0.5, color: k.colors.poison,
+            onTick: (z, list) => { for (const e of list) k.applyDot(e, 'poison', u.dmg(0.8), 3, u.src); },
+          }),
         });
       },
     });

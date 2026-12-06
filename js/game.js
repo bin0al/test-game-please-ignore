@@ -1,7 +1,7 @@
 // Game state machine (title menus, playing, levelup, paused, gameover) and per-run orchestration.
 import * as THREE from 'three';
 import { TileMap } from './map.js';
-import { Party, MAX_LEVEL, MAX_PARTY } from './party.js';
+import { Party, MAX_LEVEL, MAX_PARTY, levelUpText } from './party.js';
 import { formationSvg, LAYOUT_BY_ID } from './formation.js';
 import { FormationEditor } from './formationEditor.js';
 import { UNITS } from './units/index.js';
@@ -393,7 +393,8 @@ export class Game {
     });
   }
 
-  /** Tag chips for a unit; `adding` shows what the party's count becomes if this unit joins. */
+  /** Tag chips for a unit (a def, or a party unit whose capstone may change its tags); `adding`
+   * shows what the party's count becomes if it joins. */
   unitTags(def, adding) {
     return `<div class="tags">${def.tags.map(id => {
       const t = TAG_BY_ID[id], now = this.party.counts[id] ?? 0, next = adding ? now + 1 : now;
@@ -464,8 +465,8 @@ export class Game {
       };
       if (o.type === 'level') return {
         html: `<div class="opt-head"><span class="opt-title">${esc(o.unit.name)}</span><span class="opt-sub">Lv ${o.unit.level} → ${o.unit.level + 1}</span></div>
-               <div class="opt-desc">${esc(o.unit.def.ability)}</div><div class="opt-flavor">${esc(o.unit.def.description)}</div>
-               <div class="opt-desc up">+30% damage and effect strength, +20% max HP.</div>${this.unitTags(o.unit.def, false)}`,
+               <div class="opt-desc">${esc(o.unit.ability)}</div><div class="opt-flavor">${esc(o.unit.description)}</div>
+               <div class="opt-desc up">${esc(levelUpText(o.unit.def, o.unit.level))}</div>${this.unitTags(o.unit, false)}`,
         onSelect: () => { party.levelUp(o.unit); this.finishLevelUp(); },
       };
       if (o.type === 'gold') {
@@ -549,7 +550,7 @@ export class Game {
   /** Party and synergy details, shown when paused. */
   partyDetails() {
     const units = this.party.units.map(u => `<div class="pause-item"><b>${esc(u.name)}</b> <span>Lv ${u.level} · ${Math.ceil(u.hp * 10) / 10}/${Math.round(u.maxHp * 10) / 10} HP</span>
-      <div class="opt-desc">${esc(u.def.ability)}</div>${this.statsLine(u.stats)}${this.unitTags(u.def, false)}</div>`).join('');
+      <div class="opt-desc">${esc(u.ability)}</div>${this.statsLine(u.stats)}${this.unitTags(u, false)}</div>`).join('');
     const tags = TAGS.filter(t => this.party.counts[t.id]).sort((a, b) => this.party.counts[b.id] - this.party.counts[a.id])
       .map(t => `<div class="pause-item"><b>${esc(t.name)}</b> <span>${this.party.counts[t.id]}</span>${this.tierList(t, this.party.counts[t.id])}</div>`).join('');
     return `<div class="pause-body"><div class="items"><h3>Party</h3>${units}</div><div class="items"><h3>Synergies</h3>${tags || '<p class="opt-desc">None yet</p>'}</div></div>`;

@@ -10,6 +10,22 @@ export const MAX_PARTY = 7;      // before Party Size upgrades
 const PARTY_CAP = 10;            // most units any party can hold (formation slots and HP bars)
 export const MAX_LEVEL = 5;
 const LEVEL_DAMAGE = 0.3, LEVEL_HP = 0.2;
+
+/**
+ * What a unit's levels add, as totals: { damage, hp, power } (fractions; power scales heals and
+ * buff sizes). A unit can replace the generic +30% / +20% per level with its own `levelBonus(level)`
+ * (and describe each step with `levelUpText(level)`), for units whose levels change other things.
+ */
+export function levelBonus(def, level) {
+  const own = def.levelBonus?.(level);
+  const n = level - 1;
+  return { damage: LEVEL_DAMAGE * n, hp: LEVEL_HP * n, power: LEVEL_DAMAGE * n, ...own };
+}
+
+/** Player-facing text for going from `level` to level + 1. */
+export function levelUpText(def, level) {
+  return def.levelUpText?.(level) ?? `+${Math.round(LEVEL_DAMAGE * 100)}% damage and effect strength, +${Math.round(LEVEL_HP * 100)}% max HP.`;
+}
 const PARTY_SPEED = 4;
 const MIN_HIT = 1; // defense can lower a hit to this, never below (smaller hits are untouched)
 const UNIT_INVULN = 0.5;
@@ -44,20 +60,40 @@ export class Unit {
     this.src = { unit: this };
     this.stats = g.party.statsFor(def);
     this.struggleTimer = 0.5;
+    this.capstone = null; // the final-level upgrade chosen for this unit (see Party.applyCapstone)
     this.hp = this.maxHp;
-    this.model = def.model(g);
-    this.model.group.scale.setScalar(def.scale ?? 1);
-    g.scene.add(this.model.group);
+    this.buildModel();
     def.init?.(this, g.combat);
   }
 
-  get name() { return this.def.name; }
-  hasTag(t) { return this.def.tags.includes(t); }
+  /** (Re)builds the 3D model. def.model(g, unit) can read unit.capstone to change the look. */
+  buildModel() {
+    const old = this.model;
+    if (old) { this.g.scene.remove(old.group); old.dispose(); }
+    this.model = this.def.model(this.g, this);
+    this.model.group.scale.setScalar(this.def.scale ?? 1);
+    this.model.group.position.set(this.x, 0, this.y);
+    if (old) this.model.group.rotation.y = old.group.rotation.y;
+    this.g.scene.add(this.model.group);
+  }
+
+  // Identity: the unit's own values, which a capstone can change (name, text, tags).
+  get name() { return this.capstone?.name ?? this.def.name; }
+  get ability() { return this.capstone?.ability ?? this.def.ability; }
+  get description() { return this.capstone?.description ?? this.def.description; }
+  /** Base tags plus any a capstone adds, minus any it removes. Synergy counts use these. */
+  get tags() {
+    const c = this.capstone;
+    if (!c) return this.def.tags;
+    return [...new Set([...this.def.tags, ...(c.addTags ?? [])])].filter(t => !c.removeTags?.includes(t));
+  }
+  hasTag(t) { return this.tags.includes(t); }
+  get levelBonus() { return levelBonus(this.def, this.level); }
   get mods() { return this.g.party.mods; }
 
   get maxHp() {
     const m = this.g.party?.mods;
-    return this.def.hp * (1 + LEVEL_HP * (this.level - 1) + (m?.maxHp ?? 0) + (m && this.hasTag('interdimensional') ? m.interdimensionalHp : 0));
+    return this.def.hp * (1 + this.levelBonus.hp + (m?.maxHp ?? 0) + (m && this.hasTag('interdimensional') ? m.interdimensionalHp : 0));
   }
 
   buffTotal(stat) { let v = 0; for (const b of this.buffs) if (b.stat === stat) v += b.value; return v; }
@@ -67,12 +103,12 @@ export class Unit {
   /** All damage percent bonuses, added together. */
   damageMult() {
     const m = this.mods, g = this.g;
-    return Math.max(0.1, 1 + LEVEL_DAMAGE * (this.level - 1) + m.damage + this.buffTotal('damage') + g.partyBuffTotal('damage')
+    return Math.max(0.1, 1 + this.levelBonus.damage + m.damage + this.buffTotal('damage') + g.partyBuffTotal('damage')
       + (this.hasTag('arcane') ? m.arcaneDamage : 0) + (this.hasTag('interdimensional') ? m.interdimensionalDamage : 0));
   }
   dmg(base) { return base * this.damageMult(); }
   /** For non-damage magnitudes (heals, buff sizes): grows with level only. */
-  power(base) { return base * (1 + LEVEL_DAMAGE * (this.level - 1)); }
+  power(base) { return base * (1 + this.levelBonus.power); }
   attackSpeed() {
     const m = this.mods, g = this.g;
     return this.buffTotal('attackSpeed') + m.attackSpeed + g.partyBuffTotal('attackSpeed') + (this.hasTag('arcane') ? m.arcaneAttackSpeed : 0);
@@ -245,17 +281,32 @@ export class Party {
     this.g.fx.ring(unit.x, unit.y, 1.2, this.g.combat.colors.buff, 0.5);
   }
 
+  /**
+   * Gives a unit its final-level upgrade: one of def.capstones, { id, name, ability, description,
+   * addTags, removeTags, apply(unit, combat) }. It levels the unit up, can change its name, text,
+   * tags (so synergies recount) and look (the model is rebuilt), and runs apply() for anything else.
+   * Attack code can check unit.capstone?.id.
+   */
+  applyCapstone(unit, capstone) {
+    this.levelUp(unit);
+    unit.capstone = capstone;
+    unit.buildModel();
+    capstone.apply?.(unit, this.g.combat);
+    this.recount();
+    unit.statsChanged();
+  }
+
   recount() {
     this.placeUnits();
     const counts = {};
-    for (const u of this.units) for (const t of u.def.tags) counts[t] = (counts[t] ?? 0) + 1;
+    for (const u of this.units) for (const t of u.tags) counts[t] = (counts[t] ?? 0) + 1;
     this.counts = counts;
     this.hasAttacker = this.units.some(u => !u.def.support);
     const before = this.mods;
     this.mods = applyShopMods(computeMods(counts), this.g.shopBonus);
     // Buffs made permanent by Enchanting go back to timed ones if that synergy is lost.
     if (before.permanentBuffs && !this.mods.permanentBuffs)
-      for (const u of this.units) for (const b of u.buffs) if (b.remaining === Infinity) b.remaining = b.duration;
+      for (const u of this.units) for (const b of [...u.buffs, ...u.hots]) if (b.remaining === Infinity) b.remaining = b.duration;
     for (const u of this.units) u.hp = Math.min(u.hp, u.maxHp * this.mods.overhealCap);
   }
 
@@ -279,6 +330,7 @@ export class Party {
       const n = u.buffs.length;
       u.buffs = u.buffs.filter(b => !(b.source === unit && b.remaining === Infinity));
       if (u.buffs.length !== n) u.statsChanged();
+      u.hots = u.hots.filter(h => !(h.source === unit && h.remaining === Infinity));
     }
     this.recount();
   }
