@@ -9,9 +9,10 @@ warnings (a note in the corner says how many).
 | `js/units/<id>.js` | One unit each: stats, model, attack |
 | `js/units/index.js` | The list of recruitable units |
 | `js/tags.js` | Tag names, descriptions, tier texts, and what each tier does (`computeMods`) |
-| `data/game.json` | Level-up choices, rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), pickup range, XP curve, XP gems, touch steering, camera |
+| `data/game.json` | Level-up choices, relic choices (`relicChoices`), rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), pickup range, XP curve, XP gems, touch steering, camera |
 | `data/palette.json` | Named colors in okhsl `[hue°, saturation, lightness]` |
-| `data/enemies.json` | Enemy types, including `dropChance` (0–1, items), `goldChance` (0–1) and `gold` (coin value), and `boss` (shrugs off paralysis and instant kills) |
+| `data/enemies.json` | Enemy types, including `dropChance` (0–1, items), `goldChance` (0–1) and `gold` (coin value), `heavy` (shrugs off knockback, pulls and long paralysis), `boss` (a real boss: heavy, plus the big health bar, the off-screen arrow and a relic chest when killed) and `shape` (`octahedron`, `cube`, `torus`, or a custom model such as `tesseract`) |
+| `data/relics.json` | Relics: rarity weights and colors, and each relic's `rarity`, `description` and `mods` (see Relics below) |
 | `data/shop.json` | Permanent upgrades: price per rank, bonus per rank |
 | `data/drops.json` | Item drops: the drop table and what each pickup does |
 | `data/levels/index.json` | The levels, in menu order (`startingLevel` in `game.json` is the default pick) |
@@ -44,13 +45,20 @@ in `docs/maps-and-modes.md`.
 - `mode.type` picks the mode in `js/modes/`. **Survival** (`survival`): `durationSeconds`,
   `endless` (`allowed`; `scalingStopsAtDuration` freezes all scaling at the level's end),
   `enemyHpGrowthPerMinute`, `maxEnemies`, `spawns` (a spawn with `keepsGrowing` keeps ramping up
-  past its `toSecond`) and `events` (`{ atSecond, announce, spawn: [{ enemy, count }] }`: an
+  past its `toSecond`), `boss` (`{ enemy, every, lead }`, default a Tesseract 60 s before every
+  5-minute mark; `false` turns it off) and `events` (`{ atSecond, announce, spawn: [{ enemy, count }] }`: an
   announcement and a burst of enemies just off screen, for bosses and ambushes).
-  **Waves** (`waves`): `waves` (each `{ announce, description, steps, intermission }`; a step is
+  **Waves** (`waves`): endless. `waves` are authored waves played first (each
+  `{ announce, description, steps, intermission }`; a step is
   `{ spawn: [{ enemy, count }], next: { killed: n }, announce }` and the next step starts once
-  `killed` of its enemies are dead, all by default), `intermissions` (weighted pool of
-  `{ event, weight, ...settings }`; the events and their settings are below),
-  `enemyHpGrowthPerWave`, `maxEnemies`, `spawnPerSecond`. Records the fastest clear.
+  `killed` of its enemies are dead, all by default); after them `generate` makes waves forever:
+  `{ budget, budgetPerWave, stepEvery, maxSteps, bossEvery, boss, enemies: [{ enemy, cost,
+  weight, fromWave }] }`. Every `bossEvery`th wave ends with the `boss`; after it is killed and its
+  relic chest opened, the run offers a safe finish ("Keep going" continues). `eventEvery` (default 2)
+  says which waves are followed by an intermission event, `intermissions` is the weighted pool of
+  `{ event, weight, ...settings }` (the events and their settings are below),
+  plus `enemyHpGrowthPerWave`, `maxEnemies`, `spawnPerSecond`. Waves never start on their own: the
+  HUD shows "Press X / Space to begin wave N" (tap it on touch). Records the best wave reached.
 - Intermission events (`js/intermissions.js`; every setting is optional):
   - `rest`: nothing happens.
   - `lootPile` `{ coins, coinValue, items }`.
@@ -81,14 +89,43 @@ in `docs/maps-and-modes.md`.
   - `championBanner` `{ enemy, hp, damage, levels, coins, coinValue, items }`: an optional
     tougher boss for levels and loot.
 
-  Objects these events place are walked into to use. The ready prompt waits until each one has
-  been touched, and while any enemies are alive. The Time Bomb is the exception: it doesn't hold
-  the prompt, so skipping it is offered straight away. Beginning the next wave (from the prompt or
-  the pause menu, where "Skips: …" lists what's waiting) always works, and any unused events leave.
+  Objects these events place are walked into to use. The begin-wave hint appears once no enemies
+  are alive; it lists ("Skips: …") any events not used yet. Beginning the next wave (the hint, or
+  the pause menu) always works, and any unused events leave (a boss's relic chest stays).
   Pause → Debug → Run event triggers any of them.
 - `rules`: run options such as `maxPartySize` (at most 20), `units.only`/`exclude`, `startTags.only`/`exclude`,
-  `partyMods`, `enemy.hp`, `shopUpgrades: false`. The full list is in `js/rules.js` and
-  `docs/maps-and-modes.md`. `game.json` can hold a `rules` block that applies to every level.
+  `partyMods`, `enemy.hp`, `shopUpgrades: false`, `relics.only`/`exclude`, `levelUps`
+  (`normal`, `single`, `recruitsOnly`), `favoredOnly`, `tagPicks`. The full list is in
+  `js/rules.js` and `docs/maps-and-modes.md`. `game.json` can hold a `rules` block that applies
+  to every level.
+
+## Challenges (`js/rules.js` → `CHALLENGES`)
+
+Picked on the Run setup screen (after the starting tag), at most one per run, and they don't
+change rewards. Each is a rules layer merged on top of the level's rules:
+- **One-Man Army:** `maxPartySize: 1`.
+- **Monogamist:** only units with the favored tag are offered (`favoredOnly`); Tag Favor is on
+  even without the shop upgrade, defaulting to the starting tag.
+- **Potluck:** one card per level-up (`levelUps: single`), no reroll, banish or skip; Tag Favor
+  and Tag Banish are off (`tagPicks: false`).
+- **Swap Meat:** level-ups offer only new recruits and units can't level up
+  (`levelUps: recruitsOnly`). With a full party, picking a recruit asks which unit it replaces
+  (the new unit takes that unit's place in the formation). No skip.
+
+## Relics (`data/relics.json`, `js/relics.js`)
+
+A killed boss drops a relic chest; walking into it offers `relicChoices` relics on the same
+screen as level-ups (reroll, banish and skip work as there). Relics add `mods` to the party, like
+synergies: any key from `tags.js` `computeMods` plus `damage`, `maxHp`, `defense`, `moveSpeed`,
+`pickupRange`, `goldGain`. A roll picks a rarity by weight (among rarities with relics left in the
+pool), then a relic of that rarity. Owned relics can come up again and stack (for now). Run rules'
+`relics.only`/`exclude` change the pool.
+
+```json
+{ "rarities": { "common": { "name": "Common", "weight": 50, "color": "rarity.common" } },
+  "relics": [ { "id": "whetstone", "name": "Whetstone", "rarity": "common",
+                "description": "+8% damage", "mods": { "damage": 0.08 } } ] }
+```
 
 ## Numbers and stacking
 

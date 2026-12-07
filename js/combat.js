@@ -200,10 +200,10 @@ export class Combat {
     (e.holyFire ??= []).push({ dps: dps * (1 + m.dotDamage), remaining: duration * (1 + m.dotDuration), tick: DOT_TICK, src });
   }
 
-  /** Shoves an enemy `distance` tiles along `angle` over about 0.2s (bosses a third as far). */
+  /** Shoves an enemy `distance` tiles along `angle` over about 0.2s (heavy enemies and bosses a third as far). */
   knockback(e, angle, distance) {
     if (e.dead) return;
-    const d = e.def.boss ? distance / 3 : distance, v = d / 0.2 * 2; // speed decays linearly to 0 over 0.2s
+    const d = (e.def.heavy || e.def.boss) ? distance / 3 : distance, v = d / 0.2 * 2; // speed decays linearly to 0 over 0.2s
     e.knock = { vx: Math.cos(angle) * v, vy: Math.sin(angle) * v, left: 0.2 };
   }
 
@@ -215,7 +215,7 @@ export class Combat {
     else { e.chill.stacks = Math.min(max, e.chill.stacks + 1); e.chill.remaining = Math.max(e.chill.remaining, duration); e.chill.via = via; }
   }
 
-  paralyze(e, seconds) { e.paralyzed = Math.max(e.paralyzed, e.def.boss ? Math.min(0.5, seconds) : seconds); }
+  paralyze(e, seconds) { e.paralyzed = Math.max(e.paralyzed, (e.def.heavy || e.def.boss) ? Math.min(0.5, seconds) : seconds); }
 
   /** Called by the enemy system each frame before movement. */
   tickEnemy(e, dt) {

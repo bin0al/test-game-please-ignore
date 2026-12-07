@@ -19,6 +19,12 @@ export const DEFAULT_RULES = {
   partyMods: {},          // added to the party's mods (same keys as tags.js computeMods)
   goldGain: 0,            // added to Gold Gain
   enemy: { hp: 0, damage: 0, spawns: 0, rewards: 0 }, // added to Enemy Strength / Enemy Spawns
+  relics: { only: null, exclude: [] },    // relic ids boss chests can offer
+  // How level-ups work: 'normal'; 'single' (one card, no reroll, banish or skip); 'recruitsOnly'
+  // (only new units, even with a full party, where taking one replaces a unit you pick; no skip).
+  levelUps: 'normal',
+  favoredOnly: false,     // only units with the favored tag (Tag Favor is on even if not bought)
+  tagPicks: true,         // false: Tag Favor and Tag Banish are off for the run
   // For the dungeon crawl mode (not written yet). By default enemies live in rooms and wake when
   // the party enters, and cleared rooms stay cleared, so XP is limited and floors can't be farmed.
   dungeon: {
@@ -27,8 +33,22 @@ export const DEFAULT_RULES = {
   },
 };
 
+const LEVEL_UPS = ['normal', 'single', 'recruitsOnly'];
+
+/**
+ * Challenges: optional presets picked on the run setup screen (one at a time). Each is just a
+ * rules layer on top of the level's. They don't change rewards.
+ */
+export const CHALLENGES = [
+  { id: 'oneManArmy', name: 'One-Man Army', description: 'Your party size is locked to 1.', rules: { maxPartySize: 1 } },
+  { id: 'monogamist', name: 'Monogamist', description: 'Only units with your favored tag appear. Tag Favor is on for this run.', rules: { favoredOnly: true } },
+  { id: 'potluck', name: 'Potluck', description: "Level-ups offer a single unit, with no reroll, banish or skip. Tag Favor and Tag Banish are off.", rules: { levelUps: 'single', tagPicks: false } },
+  { id: 'swapMeat', name: 'Swap Meat', description: "Level-ups only offer new recruits, and units never level up. With a full party, a recruit replaces a unit you choose. No skipping.", rules: { levelUps: 'recruitsOnly' } },
+];
+export const CHALLENGE_BY_ID = Object.fromEntries(CHALLENGES.map(c => [c.id, c]));
+
 // Mods that only the shop sets (shop.js applyShopMods), so computeMods doesn't list them.
-const SHOP_ONLY_MODS = { damage: 0, maxHp: 0, defense: 0, moveSpeed: 0, pickupRange: 0 };
+const SHOP_ONLY_MODS = { damage: 0, maxHp: 0, defense: 0, moveSpeed: 0, pickupRange: 0, goldGain: 0 };
 
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 
@@ -52,18 +72,22 @@ export function checkRules(rules, where) {
   const mods = { ...computeMods({}), ...SHOP_ONLY_MODS };
   for (const k of Object.keys(rules.partyMods ?? {})) if (!(k in mods)) out.push(`${where}: rules.partyMods has unknown mod "${k}".`);
   for (const k of Object.keys(rules.enemy ?? {})) if (!(k in DEFAULT_RULES.enemy)) out.push(`${where}: rules.enemy has unknown key "${k}".`);
+  if (rules.levelUps && !LEVEL_UPS.includes(rules.levelUps)) out.push(`${where}: rules.levelUps should be one of ${LEVEL_UPS.join(', ')}.`);
   for (const k of Object.keys(rules.dungeon ?? {})) if (!(k in DEFAULT_RULES.dungeon)) out.push(`${where}: rules.dungeon has unknown key "${k}".`);
   return out;
 }
 
-/** The rules for a run on `level`, with helpers for the places that read them. */
-export function resolveRules(game, level) {
-  const r = merge(merge(DEFAULT_RULES, game.rules), level.rules);
+/** The rules for a run on `level` (plus a challenge's, if one is picked), with helpers for the places that read them. */
+export function resolveRules(game, level, challengeId = null) {
+  const r = merge(merge(merge(DEFAULT_RULES, game.rules), level.rules), CHALLENGE_BY_ID[challengeId]?.rules);
+  r.challenge = CHALLENGE_BY_ID[challengeId] ?? null;
   if (r.maxPartySize != null) r.maxPartySize = Math.min(r.maxPartySize, MAX_PARTY_CAP);
   const only = r.units.only && new Set(r.units.only), exclude = new Set(r.units.exclude ?? []);
   r.unitAllowed = def => (!only || only.has(def.id)) && !exclude.has(def.id);
   const tagOnly = r.startTags.only && new Set(r.startTags.only), tagExclude = new Set(r.startTags.exclude ?? []);
   // A starting tag needs at least one recruitable unit that has it.
+  const relicOnly = r.relics.only && new Set(r.relics.only), relicExclude = new Set(r.relics.exclude ?? []);
+  r.relicAllowed = relic => (!relicOnly || relicOnly.has(relic.id)) && !relicExclude.has(relic.id);
   r.startTagAllowed = id => (!tagOnly || tagOnly.has(id)) && !tagExclude.has(id) && UNITS.some(u => r.unitAllowed(u) && u.tags.includes(id));
   return r;
 }

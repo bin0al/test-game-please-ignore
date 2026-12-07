@@ -4,7 +4,8 @@
 //   static bestText(saveRecord) -> menu text ('' for none), static recordsClearTime (optional)
 //   constructor(g, cfg), get maxEnemies, start(), update(dt), enemyHpGrowth(), hudText(),
 //   continueEndless() (if it offers endless), optional onEnemyKilled(e), optional pauseOptions()
-//   (extra pause-menu entries)
+//   (extra pause-menu entries), optional onAction() (X / Space / E in play), optional
+//   wavesCleared() (recorded as the level's best wave)
 // The Game owns the party, combat, pickups and menus; a mode only decides pacing and the end.
 // Planned modes (dungeon crawl) are described in docs/maps-and-modes.md.
 import { SurvivalMode } from './survival.js';

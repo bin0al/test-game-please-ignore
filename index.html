@@ -33,6 +33,16 @@
     .hud-buffs { position: absolute; right: 16px; bottom: 16px; font-size: 17px; font-weight: 600; color: var(--c-fx-buff); text-align: right; }
     .arrow-layer { position: absolute; inset: 0; overflow: hidden; }
     .drop-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -9px 0 0 -14px; border-top: 9px solid transparent; border-bottom: 9px solid transparent; border-left: 18px solid var(--c-drop-glow); display: none; transform-origin: 14px 9px; }
+    .boss-bars { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); width: min(560px, 70vw); zoom: var(--ui-scale, 1); }
+    .boss-bar { margin-bottom: 8px; }
+    .boss-name { font-size: 18px; font-weight: 700; text-align: center; color: var(--c-ui-text); text-shadow: 0 1px 3px #000; }
+    .boss-hp { height: 14px; background: var(--c-ui-panel); border: 2px solid var(--c-ui-boss); border-radius: 4px; overflow: hidden; }
+    .boss-fill { height: 100%; width: 100%; background: var(--c-ui-boss); transition: width 0.15s; }
+    .boss-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -18px 0 0 -26px; border-top: 18px solid transparent; border-bottom: 18px solid transparent; border-left: 34px solid var(--c-ui-boss); filter: drop-shadow(0 0 6px var(--c-ui-boss)); transform-origin: 26px 18px; display: none; animation: boss-pulse 0.6s ease-in-out infinite alternate; }
+    @keyframes boss-pulse { from { opacity: 1; } to { opacity: 0.55; } }
+    .wave-hint { position: absolute; bottom: 22%; left: 0; right: 0; margin: auto; width: max-content; padding: 10px 22px; border-radius: 10px; background: rgba(0,0,0,0.55); font-size: 24px; font-weight: 700; color: var(--c-ui-text); text-align: center; display: none; pointer-events: auto; cursor: pointer; zoom: var(--ui-scale, 1); }
+    .wave-hint kbd { display: inline-block; min-width: 1.3em; padding: 0 6px; border-radius: 6px; background: var(--c-ui-select); color: var(--c-ui-panel); font: inherit; }
+    .wave-hint small { display: block; font-size: 15px; font-weight: 500; color: var(--c-ui-body); }
     .fixture-label { position: absolute; left: 0; top: 0; display: none; white-space: nowrap; font-size: calc(15px * var(--ui-scale, 1)); font-weight: 600; color: var(--c-ui-text); text-shadow: 0 1px 3px #000, 0 0 2px #000; }
     .fixture-label.bomb { font-size: calc(30px * var(--ui-scale, 1)); font-weight: 800; color: var(--c-ui-hp); font-variant-numeric: tabular-nums; }
     .glitch { position: absolute; inset: 0; display: none; pointer-events: none; }

@@ -1,7 +1,7 @@
 {
   "id": "waves",
-  "name": "Wave Trial",
-  "description": "Test level: four waves on the Proving Grounds map, with every between-waves event in the pool.",
+  "name": "Wave Survival",
+  "description": "Endless waves that keep getting stronger. A boss every 5 waves (leave safely after beating it), and an event every 2nd wave.",
   "map": {
     "image": "./data/maps/demo.png",
     "wrap": false,
@@ -29,92 +29,40 @@
     "maxEnemies": 300,
     "enemyHpGrowthPerWave": 0.15,
     "spawnPerSecond": 25,
-    "waves": [
-      {
-        "steps": [
-          {
-            "spawn": [
-              {
-                "enemy": "drifter",
-                "count": 12
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "steps": [
-          {
-            "spawn": [
-              {
-                "enemy": "drifter",
-                "count": 10
-              }
-            ]
-          },
-          {
-            "spawn": [
-              {
-                "enemy": "skitter",
-                "count": 10
-              }
-            ],
-            "next": {
-              "killed": 5
-            }
-          },
-          {
-            "spawn": [
-              {
-                "enemy": "monolith",
-                "count": 1
-              }
-            ],
-            "announce": "A Monolith approaches"
-          }
-        ]
-      },
-      {
-        "steps": [
-          {
-            "spawn": [
-              {
-                "enemy": "brick",
-                "count": 8
-              },
-              {
-                "enemy": "skitter",
-                "count": 12
-              }
-            ]
-          }
-        ],
-        "intermission": "ambush"
-      },
-      {
-        "announce": "Final wave",
-        "description": "The last wave",
-        "steps": [
-          {
-            "spawn": [
-              {
-                "enemy": "drifter",
-                "count": 30
-              }
-            ]
-          },
-          {
-            "spawn": [
-              {
-                "enemy": "monolith",
-                "count": 3
-              }
-            ]
-          }
-        ],
-        "intermission": false
-      }
-    ],
+    "eventEvery": 2,
+    "generate": {
+      "budget": 12,
+      "budgetPerWave": 5,
+      "stepEvery": 3,
+      "maxSteps": 3,
+      "bossEvery": 5,
+      "boss": "tesseract",
+      "enemies": [
+        {
+          "enemy": "drifter",
+          "cost": 1,
+          "weight": 3
+        },
+        {
+          "enemy": "skitter",
+          "cost": 1,
+          "weight": 3,
+          "fromWave": 2
+        },
+        {
+          "enemy": "brick",
+          "cost": 3,
+          "weight": 2,
+          "fromWave": 3
+        },
+        {
+          "enemy": "monolith",
+          "cost": 12,
+          "weight": 1,
+          "fromWave": 7
+        }
+      ]
+    },
     "intermissions": [
       {
         "event": "lootPile",

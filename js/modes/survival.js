@@ -4,6 +4,9 @@
 import { formatTime } from '../ui.js';
 
 const ENDLESS_EXIT_EVERY = 300; // seconds between chances to leave an endless run
+// A boss arrives `lead` seconds before every `every`-second mark (4:00, 9:00, 14:00...), so there's
+// time to beat it before the next chance to leave, without having to. Level config: "boss": { ... } or false.
+const BOSS = { enemy: 'tesseract', every: 300, lead: 60 };
 
 export class SurvivalMode {
   static id = 'survival';
@@ -19,6 +22,7 @@ export class SurvivalMode {
     const out = [];
     if (!(cfg.durationSeconds > 0)) out.push(`${where}: survival needs a positive durationSeconds.`);
     for (const s of cfg.spawns ?? []) if (!data.enemyById[s.enemy]) out.push(`${where}: spawn uses unknown enemy "${s.enemy}".`);
+    if (cfg.boss !== false && !data.enemyById[{ ...BOSS, ...cfg.boss }.enemy]) out.push(`${where}: boss enemy "${{ ...BOSS, ...cfg.boss }.enemy}" doesn't exist.`);
     for (const ev of cfg.events ?? []) {
       if (!(ev.atSecond >= 0)) out.push(`${where}: an event needs atSecond.`);
       for (const s of ev.spawn ?? []) if (!data.enemyById[s.enemy]) out.push(`${where}: event at ${ev.atSecond}s spawns unknown enemy "${s.enemy}".`);
@@ -34,6 +38,8 @@ export class SurvivalMode {
     this.nextExit = cfg.durationSeconds;
     this.events = [...(cfg.events ?? [])].sort((a, b) => a.atSecond - b.atSecond);
     this.nextEvent = 0;
+    this.boss = cfg.boss === false ? null : { ...BOSS, ...cfg.boss };
+    this.nextBoss = this.boss ? this.boss.every - this.boss.lead : Infinity;
   }
 
   /** Most enemies alive at once (Enemy Spawns raises it along with the rate). */
@@ -55,6 +61,8 @@ export class SurvivalMode {
   update(dt) {
     const g = this.g;
     this.updateSpawning(dt);
+    // (no spot found this frame: try again next frame; it announces itself)
+    if (g.time >= this.nextBoss && g.enemies.spawnOffscreen(g.data.enemyById[this.boss.enemy])) this.nextBoss += this.boss.every;
     while (this.nextEvent < this.events.length && this.events[this.nextEvent].atSecond <= g.time) this.runEvent(this.events[this.nextEvent++]);
     if (g.time >= this.nextExit) {
       this.nextExit = g.time + ENDLESS_EXIT_EVERY;

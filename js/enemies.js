@@ -2,12 +2,16 @@
 // One InstancedMesh per enemy type, plus one shared InstancedMesh for all fake shadows.
 import * as THREE from 'three';
 import { SpatialHash } from './spatial.js';
+import { makeTesseract } from './tesseract.js';
+import { esc } from './ui.js';
 
 const GEOMETRY = {
   octahedron: () => new THREE.OctahedronGeometry(1),
   cube: () => new THREE.BoxGeometry(1.25, 1.25, 1.25),
   torus: () => new THREE.TorusGeometry(0.75, 0.3, 6, 12),
 };
+// Shapes built as their own animated model per enemy instead of an InstancedMesh (bosses: few at once).
+const MODELS = { tesseract: makeTesseract };
 
 export class Enemies {
   constructor(g) {
@@ -18,6 +22,7 @@ export class Enemies {
     const cap = g.mode.maxEnemies;
     this.meshes = {};
     for (const def of Object.values(g.data.enemyById)) {
+      if (MODELS[def.shape]) continue;
       const make = GEOMETRY[def.shape];
       if (!make) console.warn(`[content] Enemy "${def.id}": unknown shape "${def.shape}".`);
       const mesh = new THREE.InstancedMesh((make ?? GEOMETRY.cube)(), new THREE.MeshLambertMaterial({ flatShading: true }), cap);
@@ -69,6 +74,8 @@ export class Enemies {
       speedPerm: 1, powerPerm: 1, powerTaken: 0, haste: 0, empower: 0, taunt: 0, charm: 0, fear: 0, statusSrc: null,
       lastContact: -99,
     };
+    if (MODELS[def.shape]) { e.model = MODELS[def.shape](g.data.color(def.color).three); g.scene.add(e.model.group); }
+    if (def.boss) g.hud.toast(`${def.name} approaches!`);
     this.list.push(e);
     return e;
   }
@@ -76,6 +83,7 @@ export class Enemies {
   kill(e, src = null) {
     if (e.dead) return;
     e.dead = true;
+    if (e.model) { this.g.scene.remove(e.model.group); e.model.dispose(); }
     this.g.onEnemyKilled(e, src);
   }
 
@@ -163,6 +171,11 @@ export class Enemies {
     for (const e of this.list) {
       const m = this.meshes[e.def.id];
       const bob = Math.sin(t * 3 + e.phase) * 0.12;
+      if (e.model) {
+        e.model.group.position.set(e.x, e.radius + 0.35 + bob, e.y);
+        e.model.update(t + e.phase, e.radius * 2);
+        e.model.setFlash(this.flashColor, e.flash > 0 ? 0.8 : 0);
+      } else {
       this._e.set(t * 0.9 + e.phase, t * 1.4 + e.phase, 0);
       this._q.setFromEuler(this._e);
       this._p.set(e.x, e.radius + 0.25 + bob, e.y);
@@ -179,6 +192,7 @@ export class Enemies {
       if (e.flash > 0) c.lerp(this.flashColor, 0.8);
       m.mesh.setColorAt(m.n, c);
       m.n++;
+      }
       this._q.setFromAxisAngle(this._axis ??= new THREE.Vector3(1, 0, 0), -Math.PI / 2);
       this._p.set(e.x, 0.011, e.y);
       this._s.setScalar(e.radius * (0.9 - bob * 0.5));
@@ -186,6 +200,7 @@ export class Enemies {
       this.shadows.setMatrixAt(sh++, this._m);
     }
     this.renderBars();
+    this.renderBossUi();
     for (const m of Object.values(this.meshes)) {
       m.mesh.count = m.n;
       m.mesh.instanceMatrix.needsUpdate = true;
@@ -195,11 +210,48 @@ export class Enemies {
     this.shadows.instanceMatrix.needsUpdate = true;
   }
 
+  /**
+   * Bosses: a big health bar at the top of the screen for each, and a red arrow at the screen
+   * edge pointing to any that are off screen.
+   */
+  renderBossUi() {
+    const g = this.g, bosses = this.list.filter(e => e.def.boss && !e.dead);
+    const bars = g.hud.bossBars;
+    const key = bosses.map(e => `${e.id}:${e.def.name}`).join('|');
+    if (bars.dataset.key !== key) {
+      bars.dataset.key = key;
+      bars.innerHTML = bosses.map(e => `<div class="boss-bar"><div class="boss-name">${esc(e.def.name)}</div><div class="boss-hp"><div class="boss-fill"></div></div></div>`).join('');
+    }
+    const fills = bars.querySelectorAll('.boss-fill');
+    bosses.forEach((e, i) => { fills[i].style.width = `${Math.max(0, e.hp / e.maxHp) * 100}%`; });
+    const arrows = this.bossArrows ??= [], v = this._v ??= new THREE.Vector3();
+    let n = 0;
+    for (const e of bosses) {
+      v.set(e.x, e.radius, e.y).project(g.camera);
+      if (Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) continue;
+      const k = 0.9 / Math.max(Math.abs(v.x), Math.abs(v.y));
+      const sx = (v.x * k * 0.5 + 0.5) * innerWidth, sy = (-v.y * k * 0.5 + 0.5) * innerHeight;
+      let el = arrows[n];
+      if (!el) { el = arrows[n] = document.createElement('div'); el.className = 'boss-arrow'; g.hud.arrowLayer.appendChild(el); }
+      el.style.display = 'block';
+      el.style.transform = `translate(${sx}px, ${sy}px) rotate(${Math.atan2(-v.y, v.x)}rad)`;
+      n++;
+    }
+    for (let i = n; i < arrows.length; i++) arrows[i].style.display = 'none';
+  }
+
+  /** Removes boss models and the boss HUD (a run ending). */
+  dispose() {
+    for (const e of this.list) if (e.model) { this.g.scene.remove(e.model.group); e.model.dispose(); }
+    for (const a of this.bossArrows ?? []) a.remove();
+    this.g.hud.bossBars.innerHTML = ''; delete this.g.hud.bossBars.dataset.key;
+  }
+
   renderBars() {
     const q = this.g.camera.quaternion, rx = Math.cos(this.g.yaw), ry = -Math.sin(this.g.yaw); // face the camera; offsets run along screen-right
     let n = 0;
     for (const e of this.list) {
-      if (e.hp >= e.maxHp) continue;
+      if (e.hp >= e.maxHp || e.def.boss) continue; // bosses use the big bar at the top
       const w = Math.max(0.7, e.radius * 1.8), f = Math.max(0, e.hp / e.maxHp);
       const y = e.radius * 2 + 0.55;
       this._p.set(e.x, y, e.y);

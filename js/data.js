@@ -1,4 +1,4 @@
-// Loads the JSON data files (game settings, palette, enemies, drops, shop, levels) and validates
+// Loads the JSON data files (game settings, palette, enemies, drops, shop, relics, levels) and validates
 // cross-references so mistakes show up as console warnings. Units and tags live in code
 // (js/units/, js/tags.js).
 import * as THREE from 'three';
@@ -6,6 +6,7 @@ import { specToRgb, rgbToCss } from './color.js';
 import { MODES } from './modes/index.js';
 import { checkRules } from './rules.js';
 import { checkTiles } from './tiles.js';
+import { checkRelics } from './relics.js';
 
 async function fetchJson(path) {
   const res = await fetch(path);
@@ -21,12 +22,13 @@ const DROP_EFFECTS = ['heal', 'healPercent', 'buff', 'collectAll'];
 const BUFF_STATS = ['damage', 'attackSpeed'];
 
 export async function loadData() {
-  const [game, palette, enemies, drops, shop, levelIndex] = await Promise.all([
+  const [game, palette, enemies, drops, shop, relics, levelIndex] = await Promise.all([
     fetchJson('./data/game.json'),
     fetchJson('./data/palette.json'),
     fetchJson('./data/enemies.json'),
     fetchJson('./data/drops.json'),
     fetchJson('./data/shop.json'),
+    fetchJson('./data/relics.json'),
     fetchJson('./data/levels/index.json'),
   ]);
   // Every level in index.json, in menu order.
@@ -92,7 +94,13 @@ export async function loadData() {
     if (!SHOP_FORMATS.includes(u.format)) warn(`shop.json: upgrade "${u.id}" format should be one of ${SHOP_FORMATS.join(', ')}.`);
   }
 
+  // Relics
+  for (const w of checkRelics(relics, colors)) warn(w);
+  relics.byId = Object.fromEntries(relics.relics.map(r => [r.id, r]));
+  const relicIds = id => { if (!relics.byId[id]) warn(`Rules: unknown relic "${id}".`); };
+  for (const l of [game, ...levels]) for (const k of ['only', 'exclude']) (l.rules?.relics?.[k] ?? []).forEach(relicIds);
+
   for (const w of warnings) console.warn(`[content] ${w}`);
 
-  return { game, colors, color, enemyById, levels, levelById, drops, shop, warnings };
+  return { game, colors, color, enemyById, levels, levelById, drops, shop, relics, warnings };
 }

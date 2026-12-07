@@ -51,12 +51,14 @@ export function addGold(save, amount) {
 
 /** Records a finished run and returns the updated save. */
 /** clearSeconds: for modes that record clear times, the run's time when it was won. */
-export function recordRun(save, { levelId, startTag, seconds, kills, level, won, clearSeconds = null }) {
+/** wave: for wave modes, the number of waves cleared (best kept as bestWave). */
+export function recordRun(save, { levelId, startTag, seconds, kills, level, won, clearSeconds = null, wave = null }) {
   save.runs++;
   save.totalKills += kills;
   const l = save.levels[levelId] ??= { bestSeconds: 0, wins: 0 };
   l.bestSeconds = Math.max(l.bestSeconds, seconds);
   if (won) l.wins++;
+  if (wave != null) l.bestWave = Math.max(l.bestWave ?? 0, wave);
   if (won && clearSeconds != null) l.bestClear = Math.min(l.bestClear ?? Infinity, clearSeconds);
   const c = save.startTags[startTag] ??= { runs: 0, bestLevel: 0 };
   c.runs++;

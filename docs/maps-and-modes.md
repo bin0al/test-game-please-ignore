@@ -203,8 +203,16 @@ party has touched a fixture, it holds off the ready prompt (the Time Bomb doesn'
 offered at once). Beginning the next wave is always allowed and skips whatever is still waiting:
 event fixtures leave when a wave begins.
 The Arms Dealer spends run gold. Other currencies (banked gold, boss tokens) wait for a merchant
-that needs them. `data/levels/waves.json` ("Wave Trial") is a four-wave test level on the
-Proving Grounds map; its wave 2 is the example above.
+that needs them.
+
+**Since then (Wave Survival):** waves are endless. After any authored `waves`, a `generate` block
+builds each wave from a growing spawn budget (memoized per wave number, so the run RNG isn't
+disturbed by re-reads). Every 5th wave ends with the Tesseract boss; once it is killed and its
+relic chest opened, a "Boss defeated!" offer lets the party finish safely or keep going (Finish
+run also stays in the pause menu until the next wave). Events run after every 2nd wave
+(`eventEvery`). The ready menu is gone: the HUD shows "Press X to begin wave N" (Space or E on
+keyboard, tap on touch) once the floor is clear, so nothing pauses the game. Records keep the best
+wave. `data/levels/waves.json` is "Wave Survival" on the Proving Grounds map.
 
 Still to build:
 - Other currencies for merchants: `gold` (banked gold, for rare permanent items or unlocks) or a
@@ -261,9 +269,11 @@ the normal game. All bonuses add, like every other bonus.
 Likely next keys: `maxUnitLevel`, starting units or relics, an XP curve override, per-unit stat
 overrides, a drop table override, enemy speed.
 
-**Challenges** will be a menu of presets: `data/challenges/*.json` with a name, description, the
-level it uses and extra rules layered on top. No rewards for now beyond the run's gold; later,
-achievements may unlock features and rewards. Rules are a content
+**Challenges** (done, in code): `CHALLENGES` in `js/rules.js`, picked on the Run setup screen and
+layered on top of the level's rules: One-Man Army, Monogamist, Potluck, Swap Meat (see
+`docs/content-schema.md`). One at a time, no reward change. The rule keys they added:
+`levelUps` (`normal` | `single` | `recruitsOnly`), `favoredOnly`, `tagPicks`, and `relics.only` /
+`exclude` for the relic pool. Later, achievements may unlock features and rewards. Rules are a content
 tool; a later risk/reward modifier picker would expose a curated few, each with a reward bonus.
 
 Party size is capped at 20 (`MAX_PARTY_CAP` in `js/rules.js`); formation grids have room for
@@ -285,6 +295,8 @@ extra units in behind.
   Field Hospital, Campfire, Frozen Recruit, Generator, Shrine, Anvil, Cauldron, Treasure Chest
   and Champion's Banner), the ready
   prompt, a Victory finish, and fastest-clear records; party size capped at 20.
+- Bosses (the Tesseract, with a top health bar and an off-screen arrow) in Survival and Waves,
+  relic chests and relics, endless Wave Survival with safe extraction after bosses, challenges.
 - Seeded run RNG (`js/rng.js`): `g.seed`, `g.rng`, and `subRng(seed, label)` for separate
   streams (map generation, wave rolls).
 - `data/levels/field.json`: a 72x72 wrapping test map with a timed Monolith event.

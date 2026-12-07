@@ -31,13 +31,13 @@ Unit and tag source sheets: `docs/units/*.csv` (exported from Travis's Google Sh
   every unit, and of every capstone that changes a model, to `docs/unit-renders/`. Re-run and commit
   them whenever a unit or capstone is added or a unit's model changes. `tools/unit-sheet.html` shows them live.
 - `js/`: `main` boot, `game` state machine, run setup and level-up offers, `data` JSON loading
-  and validation, `modes/` (one file per game mode: pacing and run end; Survival and Waves), `rules`
-  (per-level run options: party size, unit pool, stat and enemy changes), `rng` (seeded run RNG), `tiles` (tile kinds: floor/wall/void), `rooms` (room connectors, exact-fit
+  and validation, `modes/` (one file per game mode: pacing, bosses and run end; Survival and Wave Survival), `rules`
+  (per-level run options: party size, unit pool, stat and enemy changes; challenges), `rng` (seeded run RNG), `tiles` (tile kinds: floor/wall/void), `rooms` (room connectors, exact-fit
   attaching and stitching for generated maps), `party` (units, HP, levels, buffs, formation), `tags` (synergy tiers -> `mods`),
   `units/` (one file per unit, plus `kit` model helpers and `common` shared attacks), `combat`
   (targeting, damage pipeline, DoTs/chill/chains/blasts/zones/projectiles, heals and buffs),
   `intermissions` (between-wave events and the fixtures the party walks into to use them),
-  `enemies`, `person` (base body model), `pickups` (XP gems, gold coins and item drops), `shop` (permanent upgrades), `formation` (layouts, saved formations, unit offsets) and
+  `relics` (relic rolls and mods), `enemies`, `tesseract` (the boss's 4D model), `person` (base body model), `pickups` (XP gems, gold coins and item drops), `shop` (permanent upgrades), `formation` (layouts, saved formations, unit offsets) and
   `formationEditor` (the spot-picking editor screen), `map`, `spatial`,
   `fx`, `ui`, `input`, `save`, `settings`, `color` (OKHSL/OKHSV).
 - Debug menu: pause, then enter the Konami code (see `docs/content-schema.md`); the unlock lasts one browser session.

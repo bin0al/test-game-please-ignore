@@ -326,11 +326,19 @@ function cauldronModel() {
   return { root, bubbles };
 }
 
-function chestModel() {
-  const root = new THREE.Group(), wood = ok(45, 0.4, 0.4), trim = ok(80, 0.6, 0.65);
-  root.add(part(box(0.9, 0.45, 0.6), wood, [0, 0.23, 0]), part(cyl(0.3, 0.3, 0.9, 10, 1), wood, [0, 0.46, 0], [0, 0, Math.PI / 2], [1, 1, 1]));
+/** relic: the boss chest (dark with glowing gold trim, bigger) instead of a plain wooden one. */
+function chestModel(relic = false) {
+  const root = new THREE.Group();
+  const wood = relic ? ok(270, 0.3, 0.25) : ok(45, 0.4, 0.4), trim = relic ? glow(ok(80, 0.8, 0.7), 1) : ok(80, 0.6, 0.65);
+  root.add(part(box(0.9, 0.45, 0.6), wood, [0, 0.23, 0]), part(cyl(0.3, 0.3, 0.9, 10), wood, [0, 0.46, 0], [0, 0, Math.PI / 2]));
   root.add(part(box(0.94, 0.08, 0.64), trim, [0, 0.42, 0]), part(box(0.12, 0.16, 0.04), trim, [0, 0.38, 0.32]));
-  return { root };
+  let glowRing = null;
+  if (relic) {
+    root.scale.setScalar(1.4);
+    glowRing = part(new THREE.RingGeometry(0.7, 0.9, 28), glow(ok(80, 0.8, 0.7), 0.5), [0, 0.02, 0], [-Math.PI / 2, 0, 0]);
+    root.add(glowRing);
+  }
+  return { root, glow: glowRing };
 }
 
 function bannerModel() {
@@ -340,6 +348,17 @@ function bannerModel() {
   flag.add(part(box(0.7, 0.9, 0.03), cloth, [0.38, 1.65, 0]), part(new THREE.ConeGeometry(0.18, 0.3, 3), ok(80, 0.6, 0.65), [0.38, 1.7, 0.03], [Math.PI / 2, 0, 0]));
   root.add(flag);
   return { root, flag };
+}
+
+/** The chest a boss drops: walk into it to choose a relic. It stays until opened. */
+export function dropRelicChest(g, x, y) {
+  const m = chestModel(true);
+  if (g.map.isSolidAt(x, y)) ({ x, y } = { x: g.party.x, y: g.party.y });
+  g.fixtures.add({
+    name: 'Relic Chest', x, y, model: m.root, holdsReady: true, relicChest: true, labelHeight: 1.5, label: 'Relic Chest',
+    animate(f, t) { m.glow.scale.setScalar(1 + Math.sin(t * 3) * 0.1); },
+    onTouch(f) { g.fixtures.remove(f); g.openRelicChest(); },
+  });
 }
 
 // ---------- Events ----------
@@ -659,7 +678,7 @@ export const INTERMISSIONS = {
           const have = g.party.units.find(u => u.def.id === def.id);
           if (have) {
             g.fixtures.remove(f);
-            if (have.level < MAX_LEVEL - 1) { g.party.levelUp(have); g.hud.toast(`The ice melts. ${have.name} learns from their own reflection: level ${have.level}`); }
+            if (have.level < MAX_LEVEL - 1 && g.rules.levelUps !== 'recruitsOnly') { g.party.levelUp(have); g.hud.toast(`The ice melts. ${have.name} learns from their own reflection: level ${have.level}`); }
             else g.hud.toast('The ice melts into a puddle. Nobody was in there after all.');
             return;
           }
@@ -749,7 +768,7 @@ export const INTERMISSIONS = {
   /** A random party member gains a level: free with an Enchanting unit, for run gold otherwise. */
   anvil: {
     name: 'Enchanted Anvil',
-    available: g => g.party.units.some(u => u.level < MAX_LEVEL),
+    available: g => g.rules.levelUps !== 'recruitsOnly' && g.party.units.some(u => u.level < MAX_LEVEL),
     run({ g }, cfg) {
       const m = anvilModel(), price = cfg.price ?? ANVIL.price;
       g.fixtures.add({

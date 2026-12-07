@@ -39,7 +39,7 @@ function updateGrabs(k, z, dt) {
   for (const gr of z.grabs) {
     const e = gr.e, dx = z.x - e.x, dy = z.y - e.y, d = Math.hypot(dx, dy);
     if (e.dead || d < z.radius * 0.5 || z.life <= 0) { g.fx.release(gr.f); gr.done = true; continue; }
-    const step = Math.min(d, WEIRD.pullSpeed * (e.def.boss ? WEIRD.bossPull : 1) * dt);
+    const step = Math.min(d, WEIRD.pullSpeed * ((e.def.heavy || e.def.boss) ? WEIRD.bossPull : 1) * dt);
     e.x += dx / d * step; e.y += dy / d * step;
     // The tentacle starts at the cloud's edge nearest the enemy and wriggles a little.
     const ex = z.x - dx / d * z.radius * 0.8, ey = z.y - dy / d * z.radius * 0.8;

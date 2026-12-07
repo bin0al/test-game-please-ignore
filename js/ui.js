@@ -149,12 +149,17 @@ export class Hud {
       <div class="hud-tags"></div>
       <div class="hud-buffs"></div>
       <button class="hud-formation"></button>
+      <div class="boss-bars"></div>
+      <div class="wave-hint"></div>
       <div class="toast"></div>
       <div class="arrow-layer"></div>`;
     this.formationButton = root.querySelector('.hud-formation');
     this.formationButton.addEventListener('click', () => { this.formationClicked = true; });
     this.el = Object.fromEntries(['xpfill', 'level', 'timer', 'kills', 'hud-party', 'hud-tags', 'hud-buffs', 'toast', 'arrow-layer'].map(c => [c, root.querySelector('.' + c)]));
     this.arrowLayer = this.el['arrow-layer'];
+    this.bossBars = root.querySelector('.boss-bars');
+    this.waveHint = root.querySelector('.wave-hint');
+    this.waveHint.addEventListener('click', () => { this.hintClicked = true; });
     this.cache = {};
     this.toastTimer = 0;
   }
@@ -211,6 +216,14 @@ export class Hud {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.el.toast.style.opacity = 0;
     }
+  }
+
+  /** The waves "press X to begin" line (html; '' hides it). */
+  setHint(html) {
+    if (this.hintHtml === html) return;
+    this.hintHtml = html;
+    this.waveHint.innerHTML = html;
+    this.waveHint.style.display = html ? 'block' : 'none';
   }
 
   toast(text) {

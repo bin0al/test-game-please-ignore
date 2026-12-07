@@ -1,7 +1,8 @@
 // One input layer for keyboard, gamepad and touch.
 // Gameplay reads `move` ({x, y}, length <= 1, +y is down the screen).
 // Menus read edge-triggered `nav` actions: up, down, left, right, confirm, back, pause, and
-// `formation` (Y on a controller, Q or Tab on a keyboard) to switch formations in play.
+// `formation` (Y on a controller, Q or Tab on a keyboard) to switch formations in play, and
+// `action` (X on a controller, Space or E on a keyboard) for the mode's in-play prompt (begin the next wave).
 //
 // Touch steers by finger movement, not by distance from where the finger first landed: the
 // joystick's center trails the finger, staying at most `steerRadiusPx` behind it. Slide down and
@@ -12,7 +13,7 @@ const KEY_NAV = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   Enter: 'confirm', Space: 'confirm', Escape: 'back', Backspace: 'back',
 };
-const PAD = { A: 0, B: 1, Y: 3, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+const PAD = { A: 0, B: 1, X: 2, Y: 3, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 // Raw presses for button codes (the Konami code): arrows/d-pad, B, A, and Start (Enter/Esc on keyboard).
 const KEY_TOKEN = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyB: 'b', KeyA: 'a', Enter: 'start', Escape: 'start' };
 const PAD_TOKEN = { [PAD.UP]: 'up', [PAD.DOWN]: 'down', [PAD.LEFT]: 'left', [PAD.RIGHT]: 'right', [PAD.B]: 'b', [PAD.A]: 'a', [PAD.START]: 'start' };
@@ -76,7 +77,7 @@ export class Input {
 
   /** Call once per frame. */
   update(dt) {
-    const nav = { up: false, down: false, left: false, right: false, confirm: false, back: false, pause: false, formation: false };
+    const nav = { up: false, down: false, left: false, right: false, confirm: false, back: false, pause: false, formation: false, action: false };
     const tokens = [];
     for (const code of this.pressedKeys) {
       if (KEY_TOKEN[code]) tokens.push(KEY_TOKEN[code]);
@@ -84,6 +85,7 @@ export class Input {
       if (a) nav[a] = true;
       if (code === 'Escape' || code === 'KeyP') nav.pause = true;
       if (code === 'KeyQ' || code === 'Tab') nav.formation = true;
+      if (code === 'Space' || code === 'KeyE') nav.action = true;
     }
     this.frameKeys = this.pressedKeys;
     this.pressedKeys = [];
@@ -104,6 +106,7 @@ export class Input {
       if (edge(PAD.B)) nav.back = true;
       if (edge(PAD.START)) nav.pause = true;
       if (edge(PAD.Y)) nav.formation = true;
+      if (edge(PAD.X)) nav.action = true;
       if (edge(PAD.UP)) nav.up = true;
       if (edge(PAD.DOWN)) nav.down = true;
       if (edge(PAD.LEFT)) nav.left = true;

@@ -1,0 +1,23 @@
+{
+  "_comment": "Relics: run-long buffs, mostly from boss chests. rarities: weight = how often each rarity is rolled (a relic's chance is its rarity's weight shared among that rarity's relics), color = palette color for its name. A relic's mods add to the party's mods (same keys as js/tags.js computeMods, plus damage, maxHp, defense, goldGain). Picking a relic you already have stacks it. Placeholder pool: simple stats that stack comfortably.",
+  "rarities": {
+    "common":    { "name": "Common",    "weight": 50, "color": "ui.body" },
+    "uncommon":  { "name": "Uncommon",  "weight": 28, "color": "rarity.uncommon" },
+    "rare":      { "name": "Rare",      "weight": 14, "color": "rarity.rare" },
+    "veryRare":  { "name": "Very Rare", "weight": 6,  "color": "rarity.veryRare" },
+    "legendary": { "name": "Legendary", "weight": 2,  "color": "rarity.legendary" }
+  },
+  "relics": [
+    { "id": "whetstone",   "name": "Whetstone",          "rarity": "common",    "description": "+8% damage.",                 "mods": { "damage": 0.08 } },
+    { "id": "ironRing",    "name": "Iron Ring",          "rarity": "common",    "description": "+10% max HP.",                "mods": { "maxHp": 0.10 } },
+    { "id": "padding",     "name": "Leather Padding",    "rarity": "common",    "description": "+0.25 defense.",              "mods": { "defense": 0.25 } },
+    { "id": "hourglass",   "name": "Hourglass Charm",    "rarity": "uncommon",  "description": "+6% attack speed.",           "mods": { "attackSpeed": 0.06 } },
+    { "id": "scholarQuill","name": "Scholar's Quill",    "rarity": "uncommon",  "description": "+12% XP gain.",               "mods": { "xpGain": 0.12 } },
+    { "id": "luckyCoin",   "name": "Lucky Coin",         "rarity": "uncommon",  "description": "+15% gold gain.",             "mods": { "goldGain": 0.15 } },
+    { "id": "bloodstone",  "name": "Bloodstone",         "rarity": "rare",      "description": "Units regenerate 6 HP per minute.", "mods": { "regenPerMinute": 6 } },
+    { "id": "blastPowder", "name": "Blast Powder",       "rarity": "rare",      "description": "+15% area.",                  "mods": { "area": 0.15 } },
+    { "id": "warBanner",   "name": "Tattered War Banner","rarity": "rare",      "description": "+15% damage.",                "mods": { "damage": 0.15 } },
+    { "id": "mountainHeart","name": "Heart of the Mountain","rarity": "veryRare","description": "+25% max HP and +0.5 defense.", "mods": { "maxHp": 0.25, "defense": 0.5 } },
+    { "id": "crownOfAges", "name": "Crown of Ages",      "rarity": "legendary", "description": "+25% damage and +12% attack speed.", "mods": { "damage": 0.25, "attackSpeed": 0.12 } }
+  ]
+}

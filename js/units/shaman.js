@@ -67,7 +67,7 @@ function applyEffect(e, effect, u, k) {
     case 'charm': e.charm = 5; break;
     case 'fear': e.fear = 4; break;
     case 'instakill':
-      if (e.def.boss) break;
+      if ((e.def.heavy || e.def.boss)) break;
       g.enemies.kill(e, u.src);
       k.explode(e.x, e.y, 1.4, u.dmg(3), u.src, { color: k.colors.poison });
       break;

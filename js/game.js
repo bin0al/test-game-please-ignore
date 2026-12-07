@@ -15,9 +15,10 @@ import { loadSave, recordRun, writeSave, addGold, resetSave } from './save.js';
 import { shopBonus, rank, nextCost, spent, buy, refund, refundAll, formatBonus } from './shop.js';
 import { SETTINGS, defaultSettings, stepSetting, applySettings } from './settings.js';
 import { MODES } from './modes/index.js';
-import { resolveRules } from './rules.js';
+import { resolveRules, CHALLENGES, CHALLENGE_BY_ID } from './rules.js';
+import { rollRelics } from './relics.js';
 import { makeRng, newSeed } from './rng.js';
-import { Fixtures, INTERMISSIONS } from './intermissions.js';
+import { Fixtures, INTERMISSIONS, dropRelicChest } from './intermissions.js';
 
 // Up up down down left right left right B A start, on the pause screen, unlocks the debug menu.
 const KONAMI = ['up', 'up', 'down', 'down', 'left', 'right', 'left', 'right', 'b', 'a', 'start'];
@@ -93,7 +94,10 @@ export class Game {
 
   // ---------- Runs ----------
 
-  /** setup: { favor, banish } tag ids from the run-setup screen (Tag Favor / Tag Banish upgrades). */
+  /**
+   * setup: from the run-setup screen: { favor, banish } tag ids (Tag Favor / Tag Banish upgrades)
+   * and `challenge` (an id from rules.js CHALLENGES, or null).
+   */
   async startRun(startTag, setup = {}) {
     if (this.state === 'loading') return;
     this.state = 'loading';
@@ -110,7 +114,7 @@ export class Game {
     this.runSetup = setup;
     this.levelDef = this.data.levelById[this.levelId];
     // Run rules (party size, unit pool, stat changes) from game.json and the level.
-    this.rules = resolveRules(this.data.game, this.levelDef);
+    this.rules = resolveRules(this.data.game, this.levelDef, setup.challenge ?? null);
     this.shopBonus = this.rules.shopUpgrades ? shopBonus(this.save, this.data) : shopBonus({ shop: {} }, this.data);
     // Enemy Strength / Enemy Spawns upgrades plus the rules' enemy bonuses (all additive).
     const sb = this.shopBonus, re = this.rules.enemy;
@@ -118,8 +122,16 @@ export class Game {
     // Seeded so generated content (procedural maps, wave rolls) can be rebuilt from the seed.
     this.seed = setup.seed ?? newSeed();
     this.rng = makeRng(this.seed);
-    this.favoredTag = rank(this.save, 'tagFavor') ? setup.favor ?? null : null;
-    this.bannedTag = rank(this.save, 'tagBanish') && setup.banish !== startTag ? setup.banish ?? null : null;
+    // Tag Favor / Tag Banish. Monogamist turns Favor on (the starting tag if none was picked) and
+    // only lets units with the favored tag in; Potluck turns both off.
+    const picks = this.rules.tagPicks, mono = this.rules.favoredOnly;
+    this.favoredTag = picks && (mono || rank(this.save, 'tagFavor')) ? setup.favor ?? (mono ? startTag : null) : null;
+    this.bannedTag = picks && rank(this.save, 'tagBanish') && setup.banish !== startTag && setup.banish !== this.favoredTag ? setup.banish ?? null : null;
+    if (mono && this.favoredTag) {
+      const base = this.rules.unitAllowed, tag = this.favoredTag;
+      this.rules.unitAllowed = def => base(def) && def.tags.includes(tag);
+    }
+    this.relics = []; // relic ids (repeats stack)
     this.banished = new Set();
     this.banishesLeft = this.rules.banishes ?? this.shopBonus.banishes;
     this.runGold = 0; this.goldBanked = 0; this.goldLost = 0; this.banked = false; this.recorded = false;
@@ -128,6 +140,7 @@ export class Game {
     this.map.buildMeshes(this.scene);
     this.fx = new Fx(this.scene);
     this.fixtures?.clear();
+    this.enemies?.dispose();
     this.partyBuffs = [];
     this.time = 0; this.kills = 0; this.level = 1; this.xp = 0;
     const Mode = MODES[this.levelDef.mode.type];
@@ -145,6 +158,7 @@ export class Game {
     this.survived = false;
     // The starting unit avoids the banished tag (unless it also has the favored one) when it can.
     let options = UNITS.filter(u => u.tags.includes(startTag) && this.rules.unitAllowed(u));
+    if (!options.length) options = UNITS.filter(u => u.tags.includes(startTag)); // (Monogamist with a favored tag no starting unit has)
     const allowed = u => !u.tags.includes(this.bannedTag) || u.tags.includes(this.favoredTag);
     if (options.some(allowed)) options = options.filter(allowed);
     const first = options[Math.floor(this.rng() * options.length)];
@@ -202,7 +216,7 @@ export class Game {
 
   /** Gold picked up this run (Gold Gain applies). Banked into the save when the run ends or is left. */
   gainGold(v) { this.runGold += v * this.goldMultiplier(); }
-  goldMultiplier() { return 1 + this.shopBonus.goldGain + this.rules.goldGain; }
+  goldMultiplier() { return 1 + this.shopBonus.goldGain + this.rules.goldGain + (this.party?.mods.goldGain ?? 0); }
 
   /** Notes the run's gold in the save (on focus loss), so closing the page mid-run counts as quitting. */
   noteUnbankedGold() {
@@ -241,6 +255,7 @@ export class Game {
     for (const u of this.party.units) u.hook('onEnemyKilled')?.(u, e, this.combat);
     this.mode.onEnemyKilled?.(e);
     e.onKilled?.(e); // events' own enemies (a Champion's reward)
+    if (e.def.boss) { dropRelicChest(this, e.x, e.y); this.hud.toast(`${e.def.name} defeated! It dropped a relic chest`); }
   }
 
   onPartyWiped() { this.endRun(); }
@@ -294,6 +309,7 @@ export class Game {
     input.update(dt);
     if (this.state === 'playing') {
       if (input.nav.pause) this.pause();
+      else if ((input.nav.action || this.hud.hintClicked) && this.mode.onAction) { this.hud.hintClicked = false; this.mode.onAction(); this.update(dt); }
       else if (input.nav.formation || this.hud.formationClicked) { this.hud.formationClicked = false; this.switchFormation(); this.update(dt); }
       else this.update(dt);
     } else if (this.editor?.active) {
@@ -304,6 +320,7 @@ export class Game {
       else this.menu.handle(input.nav);
     }
     if (this.party && this.state !== 'title' && this.state !== 'loading') this.hud.update(this, dt);
+    this.hud.hintClicked = false;
     this.render();
   }
 
@@ -414,19 +431,27 @@ export class Game {
       options: TAGS.filter(t => rules.startTagAllowed(t.id)).map(t => ({
         html: `<div class="opt-head"><span class="opt-title">${esc(t.name)}</span><span class="opt-sub">${UNITS.filter(u => u.tags.includes(t.id) && rules.unitAllowed(u)).length} units</span></div>
                <div class="opt-flavor">${esc(t.description)}</div>${this.tierList(t)}`,
-        onSelect: () => (rank(this.save, 'tagFavor') || rank(this.save, 'tagBanish') ? this.showRunSetup(t.id) : this.startRun(t.id)),
+        onSelect: () => this.showRunSetup(t.id),
       })),
     });
   }
 
-  /** Tag Favor / Tag Banish picks, made before the run starts (remembered for next time). */
-  showRunSetup(startTag) {
+  /**
+   * Run setup, after the starting tag: a challenge (optional, one at a time), and the Tag Favor /
+   * Tag Banish picks when those are bought (or needed: Monogamist always has Favor). All are
+   * remembered for next time.
+   */
+  showRunSetup(startTag, keepIndex = false) {
     const setup = this.save.runSetup;
+    if (setup.challenge && !CHALLENGE_BY_ID[setup.challenge]) setup.challenge = null;
+    const rules = resolveRules(this.data.game, this.selectedLevel, setup.challenge ?? null);
+    const mono = rules.favoredOnly, favorOn = rules.tagPicks && (mono || rank(this.save, 'tagFavor')), banishOn = rules.tagPicks && rank(this.save, 'tagBanish');
     if (setup.banish === startTag) setup.banish = null;
-    const pickTag = (key, label, note, allowed) => {
+    const refresh = () => { writeSave(this.save); this.showRunSetup(startTag, true); };
+    const pickTag = (key, label, note, allowed, noneText = 'None') => {
       const ids = () => [null, ...TAGS.map(t => t.id).filter(allowed)];
       return {
-        render: () => pickerHtml(label, setup[key] ? this.tagName(setup[key]) : 'None', setup[key] ? TAG_BY_ID[setup[key]].description : note),
+        render: () => pickerHtml(label, setup[key] ? this.tagName(setup[key]) : noneText, setup[key] ? TAG_BY_ID[setup[key]].description : note),
         onAdjust: dir => {
           const list = ids(), i = Math.max(0, list.indexOf(setup[key] ?? null));
           setup[key] = list[(i + dir + list.length) % list.length];
@@ -434,14 +459,18 @@ export class Game {
         },
       };
     };
-    const options = [];
-    if (rank(this.save, 'tagFavor')) options.push(pickTag('favor', 'Favor a tag', 'Its units are offered twice as often.', id => id !== setup.banish));
-    if (rank(this.save, 'tagBanish')) options.push(pickTag('banish', 'Banish a tag', `Its units won't be offered, except ones that also have your favored tag. Can't be your starting tag.`, id => id !== startTag && id !== setup.favor));
+    const challenges = [null, ...CHALLENGES.map(c => c.id)];
+    const options = [{
+      render: () => { const c = CHALLENGE_BY_ID[setup.challenge]; return pickerHtml('Challenge', c ? c.name : 'None', c ? c.description : 'A normal run. Challenges are just for fun: rewards are the same.'); },
+      onAdjust: dir => { const i = Math.max(0, challenges.indexOf(setup.challenge ?? null)); setup.challenge = challenges[(i + dir + challenges.length) % challenges.length]; refresh(); },
+    }];
+    if (favorOn) options.push(pickTag('favor', 'Favor a tag', mono ? 'Only units with this tag appear.' : 'Its units are offered twice as often.', id => id !== setup.banish, mono ? `${this.tagName(startTag)} (your starting tag)` : 'None'));
+    if (banishOn) options.push(pickTag('banish', 'Banish a tag', `Its units won't be offered, except ones that also have your favored tag. Can't be your starting tag.`, id => id !== startTag && id !== setup.favor));
     options.push(
-      { html: '<div class="opt-title">Start run</div>', onSelect: () => this.startRun(startTag, { favor: setup.favor ?? null, banish: setup.banish ?? null }) },
+      { html: '<div class="opt-title">Start run</div>', onSelect: () => this.startRun(startTag, { favor: favorOn ? setup.favor ?? null : null, banish: banishOn ? setup.banish ?? null : null, challenge: setup.challenge ?? null }) },
       { html: '<div class="opt-title">Back</div>', onSelect: () => this.showTagSelect() },
     );
-    this.menu.show({ title: 'Run setup', subtitle: `Starting tag: ${esc(this.tagName(startTag))}`, options, onBack: () => this.showTagSelect(), className: 'settings' });
+    this.menu.show({ title: 'Run setup', subtitle: `${esc(this.selectedLevel.name)} · Starting tag: ${esc(this.tagName(startTag))}`, options, onBack: () => this.showTagSelect(), className: 'settings', keepIndex });
   }
 
   /** The upgrade shop: A or → buys the next rank, ← sells one back for its full price. */
@@ -512,14 +541,18 @@ export class Game {
    * `tag`: only units with that tag (events like the Arms Dealer); `filler: false` leaves out items
    * and gold, so fewer than n offers (or none) can come back.
    */
-  offers(n, skip = new Set(), { tag = null, filler = true } = {}) {
+  offers(n, skip = new Set(), { tag = null, filler = true, levelUp = false } = {}) {
     const party = this.party, pool = [];
+    // Swap Meat: only new recruits, and on a level-up they keep coming with a full party (taking
+    // one replaces a unit). Units never level up.
+    const recruitsOnly = this.rules.levelUps === 'recruitsOnly', swap = recruitsOnly && levelUp && party.full;
     const favored = def => this.favoredTag && def.tags.includes(this.favoredTag);
     const bannedTag = def => this.bannedTag && def.tags.includes(this.bannedTag);
     const w = def => (favored(def) && !bannedTag(def) ? FAVOR_WEIGHT : 1);
     const ok = def => !this.banished.has(def.id) && !skip.has(def.id);
-    if (!party.full) for (const def of UNITS) if (!party.has(def.id) && ok(def) && this.rules.unitAllowed(def) && (!bannedTag(def) || favored(def))) pool.push({ type: 'recruit', def, key: def.id, w: w(def) });
-    for (const u of party.units) {
+    if (!party.full || swap) for (const def of UNITS) if (!party.has(def.id) && ok(def) && this.rules.unitAllowed(def) && (!bannedTag(def) || favored(def))) pool.push({ type: 'recruit', def, key: def.id, w: w(def) });
+    if (recruitsOnly && swap) for (const o of pool) o.replace = true;
+    for (const u of recruitsOnly ? [] : party.units) {
       if (u.level >= MAX_LEVEL || !ok(u.def)) continue;
       const caps = u.level === MAX_LEVEL - 1 ? u.def.capstones ?? [] : [];
       if (!caps.length) { pool.push({ type: 'level', unit: u, def: u.def, key: u.def.id, w: w(u) }); continue; }
@@ -540,6 +573,12 @@ export class Game {
   /** A menu option for one offer (a level-up card, or an event's). `done` runs after it is taken. */
   offerOption(o, done) {
     const party = this.party;
+    if (o.type === 'recruit' && o.replace) return {
+      html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub new">Recruit · replaces a unit</span></div>
+             <div class="opt-desc">${esc(o.def.ability)}</div><div class="opt-flavor">${esc(o.def.description)}</div>${this.unitTags(o.def, true)}`,
+      onSelect: () => this.showReplace(o, done),
+      aside: this.tagSummary(o.def),
+    };
     if (o.type === 'recruit') return {
       html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub new">Recruit${party.units.length + 1 === party.maxSize ? ' · fills the party' : ''}</span></div>
              <div class="opt-desc">${esc(o.def.ability)}</div><div class="opt-flavor">${esc(o.def.description)}</div>${this.unitTags(o.def, true)}`,
@@ -585,52 +624,102 @@ export class Game {
     return '';
   }
 
-  levelUpChoices() { return (this.rules.levelUpChoices ?? this.data.game.levelUpChoices) + this.party.mods.extraChoices; }
+  levelUpChoices() {
+    if (this.rules.levelUps === 'single') return 1; // Potluck
+    return (this.rules.levelUpChoices ?? this.data.game.levelUpChoices) + this.party.mods.extraChoices;
+  }
 
-  /** how: 'new' (a fresh level-up), 'reroll' (new offers, same level-up) or 'keep' (after a banish). */
-  openLevelUp(how = 'new') {
-    this.state = 'levelup';
+  /** Swap Meat with a full party: pick the unit the new recruit replaces. B goes back to the cards. */
+  showReplace(o, done) {
+    const back = () => this.openChoice(this.choiceKind, 'keep');
+    const options = this.party.units.map(u => ({
+      html: `<div class="opt-head"><span class="opt-title">${esc(u.name)}</span><span class="opt-sub">${u.capstone ? esc(u.capstone.name) : `Lv ${u.level}`} · leaves</span></div><div class="opt-desc">${esc(u.ability)}</div>${this.unitTags(u, false)}`,
+      onSelect: () => { this.party.replace(u, o.def); this.hud.toast(`${o.def.name} replaces ${u.name}`); done(); },
+    }));
+    options.push({ html: '<div class="opt-title">Back</div>', onSelect: back });
+    this.menu.show({ title: `Who does ${o.def.name} replace?`, subtitle: 'The unit you pick leaves the party (it can be recruited again later).', options, onBack: back, className: 'levelup', aside: this.tagSummary(o.def) });
+  }
+
+  openLevelUp(how = 'new') { this.openChoice('level', how); }
+
+  /** A boss chest: choose a relic (rerolls, banishes and skip work as on level-ups). */
+  openRelicChest(how = 'new') { this.openChoice('relic', how); }
+
+  /** Relic cards for a chest. `skip`: relic keys already shown. */
+  relicOffers(n, skip = new Set()) {
+    return rollRelics(this, n, r => this.rules.relicAllowed(r) && !this.banished.has(`relic:${r.id}`) && !skip.has(`relic:${r.id}`))
+      .map(def => ({ type: 'relic', def, key: `relic:${def.id}` }));
+  }
+
+  relicOption(o, done) {
+    const r = o.def, rar = this.data.relics.rarities[r.rarity], have = this.relics.filter(id => id === r.id).length;
+    return {
+      html: `<div class="opt-head"><span class="opt-title">${esc(r.name)}</span><span class="opt-sub" style="color: ${rar?.color ? this.data.color(rar.color).css : 'inherit'}">${esc(rar?.name ?? r.rarity)}${have ? ` · have ${have}` : ''}</span></div><div class="opt-desc">${esc(r.description)}</div>`,
+      onSelect: () => { this.relics.push(r.id); this.party.recount(); this.hud.toast(`${r.name}: ${r.description}`); done(); },
+    };
+  }
+
+  /** Side panel on the relic screen: the run's relics so far. */
+  relicSummary() {
+    if (!this.relics.length) return '';
+    const counts = {};
+    for (const id of this.relics) counts[id] = (counts[id] ?? 0) + 1;
+    return `<h3>Your relics</h3>${Object.entries(counts).map(([id, n]) => { const r = this.data.relics.byId[id]; return `<div class="side-tag"><div class="opt-head"><span class="opt-title">${esc(r.name)}</span><span class="opt-sub">${n > 1 ? `×${n}` : ''}</span></div><div class="opt-desc">${esc(r.description)}</div></div>`; }).join('')}`;
+  }
+
+  /**
+   * The card screen for level-ups (kind 'level') and relic chests ('relic').
+   * how: 'new' (fresh cards), 'reroll' (new cards, same choice) or 'keep' (after a banish).
+   * Potluck: one card, no reroll, banish or skip. Swap Meat: no skip.
+   */
+  openChoice(kind, how = 'new') {
+    const level = kind === 'level', mode = level ? this.rules.levelUps : 'normal';
+    this.choiceKind = kind;
+    this.state = level ? 'levelup' : 'relic';
     // Occult: the first reroll of each level-up is free (not banked).
-    if (how === 'new') this.freeRerolls = this.party.mods.freeRerollPerLevelUp;
-    if (how !== 'keep') this.currentOffers = this.offers(this.levelUpChoices());
-    const offers = this.currentOffers, party = this.party;
-    const options = offers.map(o => this.offerOption(o, () => this.finishLevelUp()));
+    if (how === 'new') this.freeRerolls = level ? this.party.mods.freeRerollPerLevelUp : 0;
+    if (how !== 'keep') this.currentOffers = level ? this.offers(this.levelUpChoices(), new Set(), { levelUp: true }) : this.relicOffers(this.data.game.relicChoices ?? 3);
+    const offers = this.currentOffers, party = this.party, done = () => this.finishChoice();
+    const options = offers.map(o => (level ? this.offerOption(o, done) : this.relicOption(o, done)));
+    const single = mode === 'single';
     const left = this.rerollsLeft(), free = this.freeRerolls > 0;
     let focus = 0;
-    if (offers.length && (free || left > 0)) {
+    if (!single && offers.length && (free || left > 0)) {
       const note = free ? `free${left > 0 && left !== Infinity ? ` · ${left} left after` : ''}` : left === Infinity ? 'unlimited' : `${left} left`;
       if (how === 'reroll') focus = options.length; // keep the cursor on Reroll for quick repeats
       options.push({
         html: `<div class="opt-title reroll">Reroll <span class="opt-sub">${note}</span></div>`,
-        onSelect: () => { if (free) this.freeRerolls--; else this.rerollsUsed++; this.openLevelUp('reroll'); },
+        onSelect: () => { if (free) this.freeRerolls--; else this.rerollsUsed++; this.openChoice(kind, 'reroll'); },
       });
     }
-    if (this.banishesLeft > 0 && offers.some(o => o.def && o.type !== 'item')) {
+    if (!single && this.banishesLeft > 0 && offers.some(o => o.def && o.type !== 'item')) {
       if (how === 'keep') focus = options.length;
       options.push({
         html: `<div class="opt-title reroll">Banish <span class="opt-sub">${this.banishesLeft} left</span></div><div class="opt-desc">Remove an offered card from this run</div>`,
         onSelect: () => this.showBanish(),
       });
     }
-    options.push({ html: '<div class="opt-title reroll">Skip</div><div class="opt-desc">Take nothing this level-up</div>', onSelect: () => this.finishLevelUp() });
-    const size = `Party ${party.units.length}/${party.maxSize}`;
-    this.menu.show({ title: `Level ${this.level - this.pendingLevelUps + 1}`, subtitle: `Choose one · ${size}`, options, className: 'levelup', aside: this.tagSummary(), delay: how === 'new' ? LEVELUP_INPUT_DELAY : 0 });
+    if (mode === 'normal' || !offers.length) options.push({ html: `<div class="opt-title reroll">Skip</div><div class="opt-desc">Take nothing ${level ? 'this level-up' : 'from this chest'}</div>`, onSelect: done });
+    const title = level ? `Level ${this.level - this.pendingLevelUps + 1}` : 'Relic chest';
+    const subtitle = level ? `Choose one · Party ${party.units.length}/${party.maxSize}${this.rules.challenge ? ` · ${esc(this.rules.challenge.name)}` : ''}` : 'Choose a relic. It lasts for the rest of the run.';
+    this.menu.show({ title, subtitle, options, className: 'levelup', aside: level ? this.tagSummary() : this.relicSummary(), delay: how === 'new' ? LEVELUP_INPUT_DELAY : 0 });
     if (focus) this.menu.select(focus);
   }
 
   /**
    * Banish mode: A on an offered card removes it from the run and fills its slot with a new offer.
    * A unit's card banishes the unit; a capstone card banishes only that capstone (the unit's other
-   * capstones can still be offered).
+   * capstones can still be offered); a relic card banishes that relic.
    */
   showBanish() {
-    const back = () => this.openLevelUp('keep');
-    const options = this.currentOffers.map((o, i) => ['recruit', 'level', 'capstone'].includes(o.type) && {
-      html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">${o.cap ? `<span class="capstone-name">${esc(o.cap.name)}</span> · ` : ''}Banish</span></div><div class="opt-desc">${esc(o.cap?.summary ?? o.unit?.ability ?? o.def.ability)}</div>`,
+    const kind = this.choiceKind, back = () => this.openChoice(kind, 'keep');
+    const options = this.currentOffers.map((o, i) => ['recruit', 'level', 'capstone', 'relic'].includes(o.type) && {
+      html: `<div class="opt-head"><span class="opt-title">${esc(o.def.name)}</span><span class="opt-sub">${o.cap ? `<span class="capstone-name">${esc(o.cap.name)}</span> · ` : ''}Banish</span></div><div class="opt-desc">${esc(o.cap?.summary ?? o.unit?.ability ?? o.def.ability ?? o.def.description)}</div>`,
       onSelect: () => {
-        this.banished.add(o.key); // a unit's key is its id; a capstone's is unitId:capstoneId
+        this.banished.add(o.key); // a unit's key is its id; a capstone's is unitId:capstoneId; a relic's is relic:id
         this.banishesLeft--;
-        const [fresh] = this.offers(1, new Set(this.currentOffers.map(x => x.key)));
+        const shown = new Set(this.currentOffers.map(x => x.key));
+        const [fresh] = kind === 'level' ? this.offers(1, shown, { levelUp: true }) : this.relicOffers(1, shown);
         if (fresh) this.currentOffers[i] = fresh; else this.currentOffers.splice(i, 1);
         this.hud.toast(`${o.cap ? `${o.def.name}: ${o.cap.name}` : o.def.name} banished for this run`);
         back();
@@ -664,13 +753,19 @@ export class Game {
     else this.resume();
   }
 
+  finishChoice() { if (this.choiceKind === 'level') this.finishLevelUp(); else this.resume(); }
+
   /** Party and synergy details, shown when paused. */
   partyDetails() {
     const units = this.party.units.map(u => `<div class="pause-item"><b>${esc(u.name)}</b> <span>${u.capstone ? `<i class="capstone-name">${esc(u.capstone.name)}</i>` : `Lv ${u.level}`} · ${Math.ceil(u.hp * 10) / 10}/${Math.round(u.maxHp * 10) / 10} HP</span>
       <div class="opt-desc">${esc(u.ability)}</div>${this.statsLine(u.stats)}${this.unitTags(u, false)}</div>`).join('');
     const tags = TAGS.filter(t => this.party.counts[t.id]).sort((a, b) => this.party.counts[b.id] - this.party.counts[a.id])
       .map(t => `<div class="pause-item"><b>${esc(t.name)}</b> <span>${this.party.counts[t.id]}</span>${this.tierList(t, this.party.counts[t.id])}</div>`).join('');
-    return `<div class="pause-body"><div class="items"><h3>Party</h3>${units}</div><div class="items"><h3>Synergies</h3>${tags || '<p class="opt-desc">None yet</p>'}</div></div>`;
+    const counts = {};
+    for (const id of this.relics) counts[id] = (counts[id] ?? 0) + 1;
+    const relics = Object.entries(counts).map(([id, n]) => { const r = this.data.relics.byId[id]; return `<div class="pause-item"><b>${esc(r.name)}</b>${n > 1 ? ` <span>×${n}</span>` : ''}<div class="opt-desc">${esc(r.description)}</div></div>`; }).join('');
+    const challenge = this.rules.challenge ? `<div class="pause-item"><b>Challenge: ${esc(this.rules.challenge.name)}</b><div class="opt-desc">${esc(this.rules.challenge.description)}</div></div>` : '';
+    return `<div class="pause-body"><div class="items"><h3>Party</h3>${units}</div><div class="items">${challenge}<h3>Synergies</h3>${tags || '<p class="opt-desc">None yet</p>'}${relics ? `<h3>Relics</h3>${relics}` : ''}</div></div>`;
   }
 
   /** One unit's run stats: damage it dealt, damage its enchantments enabled, healing done. */
@@ -806,6 +901,8 @@ export class Game {
         },
       },
       { html: '<div class="opt-title">Defeat the last unit</div><div class="opt-desc">For testing deaths, Struggle and revives</div>', onSelect: () => { const u = p.units[p.units.length - 1]; if (u) { u.hp = 0; p.onUnitDown(u); } if (this.state === 'paused') this.showDebug(); } },
+      { html: '<div class="opt-title">Spawn a boss</div><div class="opt-desc">A Tesseract just off screen</div>', onSelect: () => { this.enemies.spawnOffscreen(this.data.enemyById.tesseract); this.resume(); } },
+      { html: '<div class="opt-title">Drop a relic chest</div>', onSelect: () => { const a = p.facing; dropRelicChest(this, p.x + Math.cos(a) * 3, p.y + Math.sin(a) * 3); this.resume(); } },
       { html: '<div class="opt-title">Kill all enemies</div>', onSelect: () => { for (const e of [...this.enemies.list]) if (!e.dead) this.enemies.kill(e); this.hud.toast('Enemies cleared'); } },
       { html: '<div class="opt-title">+500 gold</div><div class="opt-desc">Added to your saved gold for the shop</div>', onSelect: () => { addGold(this.save, 500); this.hud.toast(`${this.save.gold} gold`); } },
       { html: '<div class="opt-title">Skip ahead 1 minute</div>', onSelect: () => { this.time += 60; this.hud.toast(`Time ${formatTime(this.time)}`); } },
@@ -820,6 +917,8 @@ export class Game {
   teardown() {
     this.drops?.dispose();
     this.fixtures?.clear();
+    this.enemies?.dispose();
+    this.hud.setHint('');
     this.runGold = null;
     this.party = null;
     this.scene = new THREE.Scene();
@@ -830,7 +929,7 @@ export class Game {
   recordRunOnce() {
     if (this.recorded) return;
     this.recorded = true;
-    this.save = recordRun(this.save, { levelId: this.levelDef.id, startTag: this.startTag, seconds: this.time, kills: this.kills, level: this.level, won: this.survived, clearSeconds: MODES[this.levelDef.mode.type].recordsClearTime ? this.time : null });
+    this.save = recordRun(this.save, { levelId: this.levelDef.id, startTag: this.startTag, seconds: this.time, kills: this.kills, level: this.level, won: this.survived, clearSeconds: MODES[this.levelDef.mode.type].recordsClearTime ? this.time : null, wave: this.mode.wavesCleared?.() ?? null });
   }
 
   /**
@@ -870,7 +969,7 @@ export class Game {
    * The mode reached a point where the run can end well (survival: the level's time, then every few
    * minutes in endless): finish now, or keep going if `endlessAllowed` (next chance at `nextExit`).
    */
-  offerExit({ endlessAllowed = false, nextExit = null, title = null } = {}) {
+  offerExit({ endlessAllowed = false, nextExit = null, title = null, keepGoing = null } = {}) {
     const first = !this.survived;
     this.survived = true;
     this.state = 'exit';
@@ -880,7 +979,7 @@ export class Game {
       onSelect: () => this.finishRun(),
     }];
     if (endlessAllowed) options.push({
-      html: `<div class="opt-title">Keep going</div><div class="opt-desc">Enemies keep getting stronger.${nextExit != null ? ` Next chance to leave at ${formatTime(nextExit)};` : ''} if your party falls first, ${pct}% of this run's gold is lost.</div>`,
+      html: `<div class="opt-title">Keep going</div><div class="opt-desc">${keepGoing ?? 'Enemies keep getting stronger.'}${nextExit != null ? ` Next chance to leave at ${formatTime(nextExit)};` : ''} If your party falls before you leave, ${pct}% of this run's gold is lost.</div>`,
       onSelect: () => { this.mode.continueEndless?.(); this.resume(); },
     });
     this.menu.show({
@@ -912,6 +1011,7 @@ export class Game {
   showSummary(title, lines) {
     this.state = 'gameover';
     this.fixtures.clear();
+    this.hud.setHint('');
     const n = v => (v < 0 ? '−' : '+') + Math.abs(Math.floor(v));
     const body = `<div class="gold-summary">${lines.map(([label, v]) => `<div><span>${esc(label)}</span><b>${n(v)}</b></div>`).join('')}
       <div class="total"><span>Gold kept</span><b class="gold-text">+${this.goldBanked}</b></div><p class="opt-desc">${this.save.gold} gold to spend in the shop</p></div>${this.runStats()}`;

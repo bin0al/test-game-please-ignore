@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { computeMods } from './tags.js';
 import { applyShopMods } from './shop.js';
 import { applyRuleMods, MAX_PARTY_CAP } from './rules.js';
+import { applyRelicMods } from './relics.js';
 import { formationOffsets } from './formation.js';
 
 export const MAX_PARTY = 7;      // before Party Size upgrades
@@ -239,7 +240,7 @@ export class Party {
     this.counts = {};
     this.formation = null;
     this.offsets = [];
-    this.mods = applyRuleMods(applyShopMods(computeMods({}), g.shopBonus), g.rules);
+    this.mods = this.computeMods({});
     this.maxSize = Math.min(MAX_PARTY_CAP, g.rules?.maxPartySize ?? MAX_PARTY + g.shopBonus.partySize);
     this.statsDirty = false;
     this.cleanseTimer = 0;
@@ -255,6 +256,27 @@ export class Party {
     this.barFill = bar(g.data.color('ui.hp').three, 11);
     this.barOver = bar(g.data.color('fx.heal').three, 12);
     this._m = new THREE.Matrix4(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
+  }
+
+  /** Synergies from tag counts, then shop upgrades, run rules and relics, all added together. */
+  computeMods(counts) {
+    const g = this.g;
+    return applyRelicMods(applyRuleMods(applyShopMods(computeMods(counts), g.shopBonus), g.rules), g.relics, g.data.relics.byId);
+  }
+
+  /**
+   * Swap Meat: a new recruit takes `old`'s place in the party order (and formation spot).
+   * The old unit leaves (not a death: it can be recruited again).
+   */
+  replace(old, def) {
+    const i = this.units.indexOf(old);
+    this.removeUnit(old);
+    const [sx, sy] = this.slotOffset(i);
+    const u = new Unit(this.g, def, this.leader.x + sx, this.leader.y + sy);
+    this.units.splice(i, 0, u);
+    this.recount();
+    this.g.fx.ring(u.x, u.y, 1.2, this.g.combat.colors.buff, 0.5);
+    return u;
   }
 
   /** Switches formation; units walk to their new spots. */
@@ -327,7 +349,7 @@ export class Party {
     this.counts = counts;
     this.hasAttacker = this.units.some(u => !u.def.support);
     const before = this.mods;
-    this.mods = applyRuleMods(applyShopMods(computeMods(counts), this.g.shopBonus), this.g.rules);
+    this.mods = this.computeMods(counts);
     // Buffs made permanent by Enchanting go back to timed ones if that synergy is lost.
     if (before.permanentBuffs && !this.mods.permanentBuffs)
       for (const u of this.units) for (const b of [...u.buffs, ...u.hots]) if (b.remaining === Infinity) b.remaining = b.duration;

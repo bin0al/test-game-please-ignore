@@ -1,6 +1,7 @@
 {
   "startingLevel": "demo",
   "levelUpChoices": 3,
+  "relicChoices": 3,
   "levelUpRerolls": {
     "unlimited": false,
     "perRun": 3
