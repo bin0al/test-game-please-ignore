@@ -26,7 +26,7 @@ export const DEFAULT_RULES = {
   favoredOnly: false,     // only units with the favored tag (Tag Favor is on even if not bought)
   tagPicks: true,         // false: Tag Favor and Tag Banish are off for the run
   chooseStartUnit: false, // true: Run setup picks the starting unit (among the starting tag's units)
-  maxTagTiers: false,     // true: every tag the party has counts as reaching its top tier
+  maxTagTiers: false,     // true: every tag the party has counts as reaching its top tier (not Interdimensional's penalties)
   // For the dungeon crawl mode (not written yet). By default enemies live in rooms and wake when
   // the party enters, and cleared rooms stay cleared, so XP is limited and floors can't be farmed.
   dungeon: {
@@ -42,7 +42,7 @@ const LEVEL_UPS = ['normal', 'single', 'recruitsOnly'];
  * rules layer on top of the level's. They don't change rewards.
  */
 export const CHALLENGES = [
-  { id: 'oneManArmy', name: 'One-Man Army', description: "Your party size is locked to 1, and you choose your unit. Its tags are all at their top tier.", rules: { maxPartySize: 1, chooseStartUnit: true, maxTagTiers: true } },
+  { id: 'oneManArmy', name: 'One-Man Army', description: "Your party size is locked to 1, and you choose your unit. Its tags are all at their top tier (except Interdimensional).", rules: { maxPartySize: 1, chooseStartUnit: true, maxTagTiers: true } },
   { id: 'monogamist', name: 'Monogamist', description: 'Only units with your favored tag appear. Tag Favor is on for this run.', rules: { favoredOnly: true } },
   { id: 'potluck', name: 'Potluck', description: "Level-ups offer a single unit, with no reroll, banish or skip. Tag Favor and Tag Banish are off.", rules: { levelUps: 'single', tagPicks: false } },
   { id: 'swapMeat', name: 'Swap Meat', description: "Level-ups only offer new recruits, and units never level up. With a full party, a recruit replaces a unit you choose. No skipping.", rules: { levelUps: 'recruitsOnly' } },

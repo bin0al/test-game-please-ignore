@@ -104,7 +104,7 @@ in `docs/maps-and-modes.md`.
 Picked on the Run setup screen (after the starting tag), at most one per run, and they don't
 change rewards. Each is a rules layer merged on top of the level's rules:
 - **One-Man Army:** `maxPartySize: 1`; Run setup picks the starting unit from the starting
-  tag's units (`chooseStartUnit`); every tag the unit has is at its top tier (`maxTagTiers`).
+  tag's units (`chooseStartUnit`); every tag the unit has is at its top tier, except Interdimensional (`maxTagTiers`).
 - **Monogamist:** only units with the favored tag are offered (`favoredOnly`); Tag Favor is on
   even without the shop upgrade, defaulting to the starting tag.
 - **Potluck:** one card per level-up (`levelUps: single`), no reroll, banish or skip; Tag Favor

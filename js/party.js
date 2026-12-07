@@ -346,8 +346,9 @@ export class Party {
     this.placeUnits();
     const counts = {};
     for (const u of this.units) for (const t of u.tags) counts[t] = (counts[t] ?? 0) + 1;
-    // One-Man Army: every tag the party has counts as reaching its top tier.
-    if (this.g.rules.maxTagTiers) for (const t in counts) counts[t] = TIER_COUNTS[TIER_COUNTS.length - 1];
+    // One-Man Army: every tag the party has counts as reaching its top tier, except
+    // Interdimensional (its tiers are penalties, so it keeps its real count).
+    if (this.g.rules.maxTagTiers) for (const t in counts) if (t !== 'interdimensional') counts[t] = TIER_COUNTS[TIER_COUNTS.length - 1];
     this.counts = counts;
     this.hasAttacker = this.units.some(u => !u.def.support);
     const before = this.mods;
