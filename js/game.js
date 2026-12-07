@@ -16,7 +16,7 @@ import { shopBonus, rank, nextCost, spent, buy, refund, refundAll, formatBonus }
 import { SETTINGS, defaultSettings, stepSetting, applySettings } from './settings.js';
 import { MODES } from './modes/index.js';
 import { resolveRules, CHALLENGES, CHALLENGE_BY_ID } from './rules.js';
-import { rollRelics, relicFits } from './relics.js';
+import { rollRelics } from './relics.js';
 import { makeRng, newSeed } from './rng.js';
 import { Fixtures, INTERMISSIONS, dropRelicChest } from './intermissions.js';
 
@@ -663,7 +663,7 @@ export class Game {
 
   /** Relic cards for a chest. `skip`: relic keys already shown. */
   relicOffers(n, skip = new Set()) {
-    return rollRelics(this, n, r => this.rules.relicAllowed(r) && relicFits(r, this.party) && !this.banished.has(`relic:${r.id}`) && !skip.has(`relic:${r.id}`))
+    return rollRelics(this, n, r => this.rules.relicAllowed(r) && !this.banished.has(`relic:${r.id}`) && !skip.has(`relic:${r.id}`))
       .map(def => ({ type: 'relic', def, key: `relic:${def.id}` }));
   }
 

@@ -273,7 +273,7 @@ overrides, a drop table override, enemy speed.
 layered on top of the level's rules: One-Man Army, Monogamist, Potluck, Swap Meat (see
 `docs/content-schema.md`). One at a time, no reward change. The rule keys they added:
 `levelUps` (`normal` | `single` | `recruitsOnly`), `favoredOnly`, `tagPicks`, `chooseStartUnit`, and `relics.only` /
-`exclude` / `boosters` (Tag Boosters, on in One-Man Army) for the relic pool. Later, achievements may unlock features and rewards. Rules are a content
+`exclude` for the relic pool, `chooseStartUnit` and `maxTagTiers` (One-Man Army). Later, achievements may unlock features and rewards. Rules are a content
 tool; a later risk/reward modifier picker would expose a curated few, each with a reward bonus.
 
 Party size is capped at 20 (`MAX_PARTY_CAP` in `js/rules.js`); formation grids have room for
