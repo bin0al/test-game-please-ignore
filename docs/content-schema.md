@@ -103,7 +103,7 @@ in `docs/maps-and-modes.md`.
 
 Picked on the Run setup screen (after the starting tag), at most one per run, and they don't
 change rewards. Each is a rules layer merged on top of the level's rules:
-- **One-Man Army:** `maxPartySize: 1`.
+- **One-Man Army:** `maxPartySize: 1`, and Tag Boosters in boss chests (`relics.boosters`).
 - **Monogamist:** only units with the favored tag are offered (`favoredOnly`); Tag Favor is on
   even without the shop upgrade, defaulting to the starting tag.
 - **Potluck:** one card per level-up (`levelUps: single`), no reroll, banish or skip; Tag Favor
@@ -120,6 +120,12 @@ synergies: any key from `tags.js` `computeMods` plus `damage`, `maxHp`, `defense
 `pickupRange`, `goldGain`. A roll picks a rarity by weight (among rarities with relics left in the
 pool), then a relic of that rarity. Owned relics can come up again and stack (for now). Run rules'
 `relics.only`/`exclude` change the pool.
+
+**Tag Boosters** are made in code (`tagBoosters()` in `js/relics.js`), one per tag: "[Tag]
+Booster", Rare, id `<tagId>Booster`. Each counts as one more unit with its tag for synergies while
+the party has a unit with that tag, and they stack. They're only in the pool when the run rules set
+`relics.boosters: true` (for now only One-Man Army), and a chest only offers one when the party has
+that tag (a capstone's added tags count) and is below the tag's top tier.
 
 ```json
 { "rarities": { "common": { "name": "Common", "weight": 50, "color": "rarity.common" } },

@@ -6,7 +6,7 @@ import { specToRgb, rgbToCss } from './color.js';
 import { MODES } from './modes/index.js';
 import { checkRules } from './rules.js';
 import { checkTiles } from './tiles.js';
-import { checkRelics } from './relics.js';
+import { checkRelics, tagBoosters } from './relics.js';
 
 async function fetchJson(path) {
   const res = await fetch(path);
@@ -96,6 +96,7 @@ export async function loadData() {
 
   // Relics
   for (const w of checkRelics(relics, colors)) warn(w);
+  relics.relics.push(...tagBoosters());
   relics.byId = Object.fromEntries(relics.relics.map(r => [r.id, r]));
   const relicIds = id => { if (!relics.byId[id]) warn(`Rules: unknown relic "${id}".`); };
   for (const l of [game, ...levels]) for (const k of ['only', 'exclude']) (l.rules?.relics?.[k] ?? []).forEach(relicIds);

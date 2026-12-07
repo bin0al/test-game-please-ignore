@@ -19,7 +19,7 @@ export const DEFAULT_RULES = {
   partyMods: {},          // added to the party's mods (same keys as tags.js computeMods)
   goldGain: 0,            // added to Gold Gain
   enemy: { hp: 0, damage: 0, spawns: 0, rewards: 0 }, // added to Enemy Strength / Enemy Spawns
-  relics: { only: null, exclude: [] },    // relic ids boss chests can offer
+  relics: { only: null, exclude: [], boosters: false }, // relic ids boss chests can offer; boosters: Tag Booster relics
   // How level-ups work: 'normal'; 'single' (one card, no reroll, banish or skip); 'recruitsOnly'
   // (only new units, even with a full party, where taking one replaces a unit you pick; no skip).
   levelUps: 'normal',
@@ -40,7 +40,7 @@ const LEVEL_UPS = ['normal', 'single', 'recruitsOnly'];
  * rules layer on top of the level's. They don't change rewards.
  */
 export const CHALLENGES = [
-  { id: 'oneManArmy', name: 'One-Man Army', description: 'Your party size is locked to 1.', rules: { maxPartySize: 1 } },
+  { id: 'oneManArmy', name: 'One-Man Army', description: "Your party size is locked to 1. Boss chests can hold Tag Boosters for your unit's tags.", rules: { maxPartySize: 1, relics: { boosters: true } } },
   { id: 'monogamist', name: 'Monogamist', description: 'Only units with your favored tag appear. Tag Favor is on for this run.', rules: { favoredOnly: true } },
   { id: 'potluck', name: 'Potluck', description: "Level-ups offer a single unit, with no reroll, banish or skip. Tag Favor and Tag Banish are off.", rules: { levelUps: 'single', tagPicks: false } },
   { id: 'swapMeat', name: 'Swap Meat', description: "Level-ups only offer new recruits, and units never level up. With a full party, a recruit replaces a unit you choose. No skipping.", rules: { levelUps: 'recruitsOnly' } },
@@ -87,7 +87,7 @@ export function resolveRules(game, level, challengeId = null) {
   const tagOnly = r.startTags.only && new Set(r.startTags.only), tagExclude = new Set(r.startTags.exclude ?? []);
   // A starting tag needs at least one recruitable unit that has it.
   const relicOnly = r.relics.only && new Set(r.relics.only), relicExclude = new Set(r.relics.exclude ?? []);
-  r.relicAllowed = relic => (!relicOnly || relicOnly.has(relic.id)) && !relicExclude.has(relic.id);
+  r.relicAllowed = relic => (!relicOnly || relicOnly.has(relic.id)) && !relicExclude.has(relic.id) && (!relic.boostTag || r.relics.boosters);
   r.startTagAllowed = id => (!tagOnly || tagOnly.has(id)) && !tagExclude.has(id) && UNITS.some(u => r.unitAllowed(u) && u.tags.includes(id));
   return r;
 }

@@ -2,7 +2,33 @@
 // weight sets how often it is rolled, and `mods` that add to the party's mods like a synergy tier.
 // The run's relics are a list of ids in g.relics (repeats stack). Run rules can narrow the pool
 // (`relics.only` / `relics.exclude`), so modes and challenges can offer their own sets.
-import { computeMods } from './tags.js';
+import { computeMods, TAGS, TIER_COUNTS } from './tags.js';
+
+// Tag Boosters: one per tag, made here rather than in relics.json. Each counts as one more unit
+// with its tag for synergies (while the party has a unit with that tag). They're off unless the
+// run rules turn them on (`relics.boosters`, set by One-Man Army), and a chest only offers one
+// when the party has the tag but hasn't reached its top tier. They stack.
+export const BOOSTER_RARITY = 'rare';
+export const tagBoosters = () => TAGS.map(t => ({
+  id: `${t.id}Booster`, name: `${t.name} Booster`, rarity: BOOSTER_RARITY, boostTag: t.id,
+  description: `Counts as one more ${t.name} unit for synergies, while you have one.`,
+}));
+
+/** Tag counts with the run's Booster relics added (only for tags the party already has). */
+export function boostCounts(counts, relics, relicById) {
+  for (const id of relics ?? []) {
+    const tag = relicById[id]?.boostTag;
+    if (tag && counts[tag]) counts[tag]++;
+  }
+  return counts;
+}
+
+/** Whether a chest can offer this relic right now (Boosters need their tag, below its top tier). */
+export function relicFits(relic, party) {
+  if (!relic.boostTag) return true;
+  const n = party.counts[relic.boostTag] ?? 0;
+  return n > 0 && n < TIER_COUNTS[TIER_COUNTS.length - 1];
+}
 
 // Mods only the shop or relics set, so computeMods doesn't list them.
 export const EXTRA_MODS = ['damage', 'maxHp', 'defense', 'moveSpeed', 'pickupRange', 'goldGain'];

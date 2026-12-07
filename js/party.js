@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { computeMods } from './tags.js';
 import { applyShopMods } from './shop.js';
 import { applyRuleMods, MAX_PARTY_CAP } from './rules.js';
-import { applyRelicMods } from './relics.js';
+import { applyRelicMods, boostCounts } from './relics.js';
 import { formationOffsets } from './formation.js';
 
 export const MAX_PARTY = 7;      // before Party Size upgrades
@@ -346,6 +346,7 @@ export class Party {
     this.placeUnits();
     const counts = {};
     for (const u of this.units) for (const t of u.tags) counts[t] = (counts[t] ?? 0) + 1;
+    boostCounts(counts, this.g.relics, this.g.data.relics.byId); // Tag Booster relics
     this.counts = counts;
     this.hasAttacker = this.units.some(u => !u.def.support);
     const before = this.mods;
