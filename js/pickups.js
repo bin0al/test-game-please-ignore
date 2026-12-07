@@ -325,7 +325,7 @@ export class Drops {
     const s = this.g.shopBonus;
     let capBonus = 0;
     for (const u of this.g.party.units) capBonus += u.capstone?.dropChance ?? 0;
-    const chance = (e.def.dropChance ?? 0) * (1 + s.dropChance + this.g.enemyBonus.rewards + capBonus);
+    const chance = (e.dropChance ?? e.def.dropChance ?? 0) * (1 + s.dropChance + this.g.enemyBonus.rewards + capBonus);
     if (!chance || this.g.rng() >= chance) return;
     let rolls = 1, made = 0;
     const max = this.defs.maxPerKill ?? 8;

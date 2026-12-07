@@ -55,6 +55,7 @@ export async function loadData() {
   };
 
   const enemyById = Object.fromEntries(enemies.enemies.map(e => [e.id, e]));
+  for (const e of enemies.enemies) for (const id of e.summon?.enemies ?? []) if (!enemyById[id]) warn(`enemies.json: "${e.id}" summons unknown enemy "${id}".`);
   for (const e of enemies.enemies) if (!colors[e.color]) warn(`Enemy "${e.id}": unknown palette color "${e.color}".`);
 
   // Levels: a map, a mode and optional run rules.

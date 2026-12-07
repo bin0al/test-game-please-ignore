@@ -90,6 +90,31 @@ export class Enemies {
   /** Damage an enemy deals on contact (Shaman can raise or lower it). */
   contactDamage(e) { return e.damage * e.powerPerm * (e.empower > 0 ? 1.5 : 1); }
 
+  /**
+   * Enemies that call others (def.summon, the Tesseract): every `every` seconds, `count` enemies
+   * from `enemies` appear around it, keeping at most `maxAlive` of its own alive. `dropChance`
+   * replaces theirs, so a boss fight also feeds items.
+   */
+  summonTick(e, dt) {
+    const s = e.def.summon, g = this.g;
+    e.summonTimer = (e.summonTimer ?? s.first ?? s.every) - dt;
+    if (e.summonTimer > 0) return;
+    e.summonTimer = s.every;
+    e.minions = (e.minions ?? []).filter(m => !m.dead);
+    const n = Math.min(s.count, (s.maxAlive ?? Infinity) - e.minions.length, g.mode.maxEnemies - this.list.length);
+    let made = 0;
+    for (let i = 0; i < n; i++) {
+      const def = g.data.enemyById[s.enemies[Math.floor(g.rng() * s.enemies.length)]];
+      const pt = def && g.map.spawnPoint(e.x, e.y, e.radius + 0.6, e.radius + 2.2, g.rng);
+      if (!pt) continue;
+      const m = this.spawn(def, pt.x, pt.y);
+      if (s.dropChance != null) m.dropChance = s.dropChance;
+      e.minions.push(m);
+      made++;
+    }
+    if (made) g.fx.ring(e.x, e.y, e.radius + 2, g.data.color(e.def.color).three, 0.5, 0.3);
+  }
+
   /** Spawns one enemy just outside the visible area, at a walkable spot the party can reach. */
   spawnOffscreen(def) {
     const g = this.g, view = g.viewRadius();
@@ -112,6 +137,7 @@ export class Enemies {
 
     for (const e of this.list) {
       if (e.dead) continue;
+      if (e.def.summon) this.summonTick(e, dt);
       // Pick a target: a charmed enemy hunts other enemies, a taunting enemy draws nearby ones,
       // otherwise the nearest unit (pathing toward the party around walls when far).
       let target = null, isEnemy = false;

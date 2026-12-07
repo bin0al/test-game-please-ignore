@@ -157,11 +157,13 @@ export class Game {
     this.rerollsUsed = 0;
     this.survived = false;
     // The starting unit avoids the banished tag (unless it also has the favored one) when it can.
-    let options = UNITS.filter(u => u.tags.includes(startTag) && this.rules.unitAllowed(u));
-    if (!options.length) options = UNITS.filter(u => u.tags.includes(startTag)); // (Monogamist with a favored tag no starting unit has)
+    let options = this.startUnits(startTag, this.rules);
     const allowed = u => !u.tags.includes(this.bannedTag) || u.tags.includes(this.favoredTag);
     if (options.some(allowed)) options = options.filter(allowed);
-    const first = options[Math.floor(this.rng() * options.length)];
+    const chosen = this.rules.chooseStartUnit && options.find(u => u.id === setup.unit); // One-Man Army
+    const first = chosen || options[Math.floor(this.rng() * options.length)];
+    this.autoFiller = null; // the item level-ups repeat once units run out (see openChoice)
+    this.repeatPick = false;
     this.formationSlot = 0;
     this.party.setFormation(this.slotFormation(0));
     this.party.recruit(first);
@@ -169,6 +171,12 @@ export class Game {
     this.hud.show(true);
     this.hud.toast(`${first.name} joins the party`);
     this.mode.start();
+  }
+
+  /** Units a run starting with `tag` can start with. */
+  startUnits(tag, rules) {
+    const options = UNITS.filter(u => u.tags.includes(tag) && rules.unitAllowed(u));
+    return options.length ? options : UNITS.filter(u => u.tags.includes(tag)); // (Monogamist with a favored tag no starting unit has)
   }
 
   /**
@@ -465,9 +473,17 @@ export class Game {
       onAdjust: dir => { const i = Math.max(0, challenges.indexOf(setup.challenge ?? null)); setup.challenge = challenges[(i + dir + challenges.length) % challenges.length]; refresh(); },
     }];
     if (favorOn) options.push(pickTag('favor', 'Favor a tag', mono ? 'Only units with this tag appear.' : 'Its units are offered twice as often.', id => id !== setup.banish, mono ? `${this.tagName(startTag)} (your starting tag)` : 'None'));
+    if (rules.chooseStartUnit) {
+      const units = [null, ...this.startUnits(startTag, rules).map(u => u.id)];
+      if (!units.includes(setup.unit ?? null)) setup.unit = null;
+      options.push({
+        render: () => { const u = UNITS.find(d => d.id === setup.unit); return pickerHtml('Starting unit', u ? u.name : 'Random', u ? u.ability : `A random ${this.tagName(startTag)} unit.`); },
+        onAdjust: dir => { const i = Math.max(0, units.indexOf(setup.unit ?? null)); setup.unit = units[(i + dir + units.length) % units.length]; writeSave(this.save); },
+      });
+    }
     if (banishOn) options.push(pickTag('banish', 'Banish a tag', `Its units won't be offered, except ones that also have your favored tag. Can't be your starting tag.`, id => id !== startTag && id !== setup.favor));
     options.push(
-      { html: '<div class="opt-title">Start run</div>', onSelect: () => this.startRun(startTag, { favor: favorOn ? setup.favor ?? null : null, banish: banishOn ? setup.banish ?? null : null, challenge: setup.challenge ?? null }) },
+      { html: '<div class="opt-title">Start run</div>', onSelect: () => this.startRun(startTag, { favor: favorOn ? setup.favor ?? null : null, banish: banishOn ? setup.banish ?? null : null, challenge: setup.challenge ?? null, unit: rules.chooseStartUnit ? setup.unit ?? null : null }) },
       { html: '<div class="opt-title">Back</div>', onSelect: () => this.showTagSelect() },
     );
     this.menu.show({ title: 'Run setup', subtitle: `${esc(this.selectedLevel.name)} · Starting tag: ${esc(this.tagName(startTag))}`, options, onBack: () => this.showTagSelect(), className: 'settings', keepIndex });
@@ -678,10 +694,24 @@ export class Game {
     this.state = level ? 'levelup' : 'relic';
     // Occult: the first reroll of each level-up is free (not banked).
     if (how === 'new') this.freeRerolls = level ? this.party.mods.freeRerollPerLevelUp : 0;
+    // Out of unit cards and set to repeat an item: take it without opening the screen.
+    if (level && how === 'new' && this.autoFiller && !this.offers(1, new Set(), { levelUp: true, filler: false }).length) {
+      this.takeAutoFiller();
+      return this.finishLevelUp();
+    }
     if (how !== 'keep') this.currentOffers = level ? this.offers(this.levelUpChoices(), new Set(), { levelUp: true }) : this.relicOffers(this.data.game.relicChoices ?? 3);
     const offers = this.currentOffers, party = this.party, done = () => this.finishChoice();
     const options = offers.map(o => (level ? this.offerOption(o, done) : this.relicOption(o, done)));
     const single = mode === 'single';
+    // Only items and gold left (no unit can be offered): a toggle to keep taking the chosen one
+    // on every later level-up that has no unit cards either.
+    if (level && offers.length && offers.every(o => o.type === 'item' || o.type === 'gold')) {
+      offers.forEach((o, i) => { const take = options[i].onSelect; options[i].onSelect = () => { if (this.repeatPick) this.autoFiller = o.type === 'gold' ? 'gold' : o.key.replace(/^mushroom:/, ''); take(); }; });
+      options.push({
+        render: () => pickerHtml('Repeat my pick', this.repeatPick ? 'On' : 'Off', this.repeatPick ? 'The item you choose is taken automatically on later level-ups while no units are offered. Pause to stop.' : 'Turn on to take the same item automatically on later level-ups.'),
+        onAdjust: () => { this.repeatPick = !this.repeatPick; },
+      });
+    }
     const left = this.rerollsLeft(), free = this.freeRerolls > 0;
     let focus = 0;
     if (!single && offers.length && (free || left > 0)) {
@@ -753,6 +783,19 @@ export class Game {
     else this.resume();
   }
 
+  /** A level-up taken automatically: the item (or gold) picked with "Repeat my pick" on. */
+  takeAutoFiller() {
+    const key = this.autoFiller;
+    if (key === 'gold') {
+      const amount = this.goldOfferAmount(), shown = Math.floor(amount * this.goldMultiplier());
+      this.gainGold(amount);
+      this.hud.toast(`Level up: +${shown} gold (repeating)`);
+      return;
+    }
+    const { id, def } = this.drops.resolve(key);
+    this.drops.applyPickup(id, def); // (the pickup shows its own toast)
+  }
+
   finishChoice() { if (this.choiceKind === 'level') this.finishLevelUp(); else this.resume(); }
 
   /** Party and synergy details, shown when paused. */
@@ -798,6 +841,7 @@ export class Game {
     const options = [
       { html: '<div class="opt-title">Resume</div>', onSelect: () => this.resume() },
       ...(this.mode.pauseOptions?.() ?? []),
+      ...(this.autoFiller ? [{ html: `<div class="opt-title">Stop repeating ${esc(this.autoFiller === 'gold' ? 'Pile of Gold' : this.data.drops.pickups[this.autoFiller]?.name ?? this.autoFiller)}</div><div class="opt-desc">Level-ups show their cards again</div>`, onSelect: () => { this.autoFiller = null; this.repeatPick = false; this.resume(); } }] : []),
       { html: '<div class="opt-title">Settings</div>', onSelect: () => this.showSettings(() => this.pause()) },
     ];
     if (this.debugUnlocked) options.push({ html: '<div class="opt-title">Debug</div>', onSelect: () => this.showDebug() });

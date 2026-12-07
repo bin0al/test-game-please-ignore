@@ -11,7 +11,7 @@ warnings (a note in the corner says how many).
 | `js/tags.js` | Tag names, descriptions, tier texts, and what each tier does (`computeMods`) |
 | `data/game.json` | Level-up choices, relic choices (`relicChoices`), rerolls (`levelUpRerolls`: `unlimited`, or `perRun` count), pickup range, XP curve, XP gems, touch steering, camera |
 | `data/palette.json` | Named colors in okhsl `[hue°, saturation, lightness]` |
-| `data/enemies.json` | Enemy types, including `dropChance` (0–1, items), `goldChance` (0–1) and `gold` (coin value), `heavy` (shrugs off knockback, pulls and long paralysis), `boss` (a real boss: heavy, plus the big health bar, the off-screen arrow and a relic chest when killed) and `shape` (`octahedron`, `cube`, `torus`, or a custom model such as `tesseract`) |
+| `data/enemies.json` | Enemy types, including `dropChance` (0–1, items), `goldChance` (0–1) and `gold` (coin value), `heavy` (shrugs off knockback, pulls and long paralysis), `boss` (a real boss: heavy, plus the big health bar, the off-screen arrow and a relic chest when killed) `shape` (`octahedron`, `cube`, `torus`, or a custom model such as `tesseract`) and `summon` (`{ every, first, count, maxAlive, enemies, dropChance }`: calls enemies around itself; the Tesseract uses it) |
 | `data/relics.json` | Relics: rarity weights and colors, and each relic's `rarity`, `description` and `mods` (see Relics below) |
 | `data/shop.json` | Permanent upgrades: price per rank, bonus per rank |
 | `data/drops.json` | Item drops: the drop table and what each pickup does |
@@ -95,7 +95,7 @@ in `docs/maps-and-modes.md`.
   Pause → Debug → Run event triggers any of them.
 - `rules`: run options such as `maxPartySize` (at most 20), `units.only`/`exclude`, `startTags.only`/`exclude`,
   `partyMods`, `enemy.hp`, `shopUpgrades: false`, `relics.only`/`exclude`, `levelUps`
-  (`normal`, `single`, `recruitsOnly`), `favoredOnly`, `tagPicks`. The full list is in
+  (`normal`, `single`, `recruitsOnly`), `favoredOnly`, `tagPicks`, `chooseStartUnit`. The full list is in
   `js/rules.js` and `docs/maps-and-modes.md`. `game.json` can hold a `rules` block that applies
   to every level.
 
@@ -103,7 +103,8 @@ in `docs/maps-and-modes.md`.
 
 Picked on the Run setup screen (after the starting tag), at most one per run, and they don't
 change rewards. Each is a rules layer merged on top of the level's rules:
-- **One-Man Army:** `maxPartySize: 1`, and Tag Boosters in boss chests (`relics.boosters`).
+- **One-Man Army:** `maxPartySize: 1`; Run setup picks the starting unit from the starting
+  tag's units (`chooseStartUnit`); Tag Boosters in boss chests (`relics.boosters`).
 - **Monogamist:** only units with the favored tag are offered (`favoredOnly`); Tag Favor is on
   even without the shop upgrade, defaulting to the starting tag.
 - **Potluck:** one card per level-up (`levelUps: single`), no reroll, banish or skip; Tag Favor
@@ -122,7 +123,7 @@ pool), then a relic of that rarity. Owned relics can come up again and stack (fo
 `relics.only`/`exclude` change the pool.
 
 **Tag Boosters** are made in code (`tagBoosters()` in `js/relics.js`), one per tag: "[Tag]
-Booster", Rare, id `<tagId>Booster`. Each counts as one more unit with its tag for synergies while
+Booster", Uncommon, id `<tagId>Booster`. Each counts as one more unit with its tag for synergies while
 the party has a unit with that tag, and they stack. They're only in the pool when the run rules set
 `relics.boosters: true` (for now only One-Man Army), and a chest only offers one when the party has
 that tag (a capstone's added tags count) and is below the tag's top tier.

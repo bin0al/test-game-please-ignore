@@ -8,7 +8,7 @@ import { computeMods, TAGS, TIER_COUNTS } from './tags.js';
 // with its tag for synergies (while the party has a unit with that tag). They're off unless the
 // run rules turn them on (`relics.boosters`, set by One-Man Army), and a chest only offers one
 // when the party has the tag but hasn't reached its top tier. They stack.
-export const BOOSTER_RARITY = 'rare';
+export const BOOSTER_RARITY = 'uncommon';
 export const tagBoosters = () => TAGS.map(t => ({
   id: `${t.id}Booster`, name: `${t.name} Booster`, rarity: BOOSTER_RARITY, boostTag: t.id,
   description: `Counts as one more ${t.name} unit for synergies, while you have one.`,
