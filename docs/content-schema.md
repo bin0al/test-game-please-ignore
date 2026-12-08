@@ -161,7 +161,7 @@ Each file default-exports one plain object. Copy a similar unit to start a new o
 | `capstones` | Optional final-level upgrades, `[{ id, name, summary, ability, description, addTags, removeTags, apply(u, k) }]`. A unit at level 4 is offered one level-up card per capstone (instead of its plain level card); picking one calls `party.applyCapstone(unit, capstone)`. The unit keeps its name and shows the capstone's `name` as a subtitle; `summary` is a short line on the card; `ability`/`description` replace the unit's own if given. Units without capstones get a plain level 5. A capstone can also carry any of `attack`, `update`, `animate`, `cooldown`, `magazine`, `castPose`, `onAllyDown`, `onAllyDied`, `onEnemyKilled` and `onHurt`, which replace the unit's own (`u.hook(key)` picks; call the unit's own helper to keep its behavior too). Party-wide extras while the unit lives: `partyMoveSpeed` (added to move speed), `dropChance` (added to the item drop chance bonus), `mushrooms` (healing drops become party-healing Green Mushrooms) |
 | `attack(u, k)` | Called when the cooldown is ready. Return `true` if it fired, `false` to try again shortly |
 | `init(u, k)`, `update(u, k, dt)`, `animate(u, dt)` | Optional setup, per-frame logic and per-frame visuals |
-| `onEnemyKilled(u, e, k)` | Any enemy died |
+| `onEnemyKilled(u, e, k, src)` | Any enemy died; `src` is the hit that killed it (compare with a `src` object of your own to count only your own kills) |
 | `onAllyDown(u, ally, k)` | An ally hit 0 HP; return `true` after reviving it to prevent the death |
 | `onAllyDied(u, ally, k)` | An ally died |
 | `onHurt(u, damage, enemy, k)` | The unit took a hit from an enemy (and survived); `enemy` is the one that hit it |
@@ -171,8 +171,13 @@ for its own memory, `u.tags`/`u.ability`/`u.description`, which a capstone can c
 `random`, `strongest`, `densest`), `hit`, `applyDot`, `chill`, `paralyze`, `chain`, `explode`,
 `zone`, `projectile`, `lineHits`, `heal`, `healOverTime` and `buff`, plus `applyHolyFire` (a white-yellow
 burn that stacks instead of refreshing, separate from normal burns), `knockback(e, angle, tiles)` and
-`later(seconds, fn)` for staged effects. A buff with `stat: 'blessing'` and a `revive(unit, k)` function
-is used up to revive its holder when it falls (before any Guardian Angel). Synergies are applied inside
+`later(seconds, fn)` for staged effects, and `stick(e, seconds, bossSeconds)` (stuck outside of time:
+no movement, no contact damage, DoTs paused but still applied). `chain` takes `onHit(e)` and `noFx`.
+A buff with `stat: 'blessing'` and a `revive(unit, k)` function is used up to revive its holder when it
+falls (before any Guardian Angel). Buffs with `stat: 'defense'` add flat defense; a buff's
+`onHurt(unit, hit, enemy, k, buff)` runs when its holder takes an enemy hit (`hit` is before defense),
+and its `visual(unit)` mesh is shown on the holder while it lasts. Translucent model effects (beams,
+auras, bubbles) use `kit.haze()`, which never hides the body inside it. Synergies are applied inside
 those helpers, so a unit gets them automatically (for example, `explode` adds the area bonus and the
 Demolitionist split; `chain` adds the Discharging hops; `buff` and `healOverTime` get Enchanting's
 strength, duration and permanence). Anything a blast leaves behind (a gas cloud, burning ground)

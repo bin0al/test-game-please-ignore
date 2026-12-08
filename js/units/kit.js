@@ -19,6 +19,17 @@ export function mat(color, extra = {}) {
 }
 export const glow = (color, opacity = 0.9) => mat(color, { emissive: color, emissiveIntensity: 0.6, transparent: opacity < 1, opacity });
 
+/**
+ * See-through glowing effect part (sunbeams, auras): writes no depth and draws after the body, so it
+ * never hides the parts inside it. (The body's own materials are transparent too, so a plain glow
+ * here could cover the head, depending on draw order.)
+ */
+export function haze(geo, color, opacity, pos, rot, scale) {
+  const m = part(geo, mat(color, { emissive: color, emissiveIntensity: 0.6, transparent: true, opacity, depthWrite: false }), pos, rot, scale);
+  m.renderOrder = 2;
+  return m;
+}
+
 /** Places a mesh: part(geometry, color, [x,y,z], [rx,ry,rz], [sx,sy,sz]). */
 export function part(geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1]) {
   const m = new THREE.Mesh(geo, color.isMaterial ? color : mat(color));

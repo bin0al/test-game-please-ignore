@@ -129,14 +129,31 @@ export class Unit {
   /** source: the enemy that dealt it, if any (for capstones that retaliate). */
   takeDamage(raw, { ignoreInvuln = false, fromEnemy = true, source = null } = {}) {
     if (!this.alive || (!ignoreInvuln && this.invuln > 0) || this.g.godMode) return;
-    let dmg = raw * Math.max(0, 1 + this.buffTotal('vulnerability'));
-    // Flat defense (the unit's own plus the shop's), but never below MIN_HIT.
-    if (dmg > MIN_HIT) dmg = Math.max(MIN_HIT, dmg - (this.def.defense ?? 0) - this.mods.defense);
+    const hit = raw * Math.max(0, 1 + this.buffTotal('vulnerability'));
+    let dmg = hit;
+    // Flat defense (the unit's own, the shop's and buffs'), but never below MIN_HIT.
+    if (dmg > MIN_HIT) dmg = Math.max(MIN_HIT, dmg - (this.def.defense ?? 0) - this.mods.defense - this.buffTotal('defense'));
     this.hp -= dmg;
     if (fromEnemy) { this.invuln = UNIT_INVULN; this.flash = 0.15; }
     if (fromEnemy && this.mods.hitResetsCooldown) { this.timer = 0; this.reloadLeft = Math.min(this.reloadLeft, 0.001); }
     if (this.hp <= 0) this.g.party.onUnitDown(this);
     if (fromEnemy && this.alive) this.hook('onHurt')?.(this, dmg, source, this.g.combat);
+    // Buffs that react to being hit (White Mage's Reflect shield): onHurt(unit, hit, enemy, k, buff),
+    // where `hit` is the damage before defense.
+    if (fromEnemy) for (const b of [...this.buffs]) b.onHurt?.(this, hit, source, this.g.combat, b);
+  }
+
+  /**
+   * Buffs with a `visual(unit)` factory show that mesh on the unit while the buff lasts (rebuilt
+   * models get it back on the next frame).
+   */
+  syncBuffVisuals() {
+    const vis = this.buffVisuals ??= new Map();
+    for (const b of this.buffs) if (b.visual && !vis.has(b.key)) { const m = b.visual(this); this.model.group.add(m); vis.set(b.key, m); }
+    for (const [key, m] of vis) {
+      if (this.buffs.some(b => b.key === key) && m.parent === this.model.group) continue;
+      m.parent?.remove(m); m.geometry?.dispose(); vis.delete(key);
+    }
   }
 
   cleanse() {
@@ -203,6 +220,7 @@ export class Unit {
     m.update(dt, moving, this.g.party.speed, this.def.hover ?? 0);
     m.setFlash(this.g.party.hurtColor, this.flash > 0 ? 0.8 : 0);
     this.hook('animate')?.(this, dt);
+    this.syncBuffVisuals();
   }
 
   struggle(dt, k) {

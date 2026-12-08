@@ -1,7 +1,7 @@
 // Guardian Angel (Healing, Divine): brings a fallen ally back, once every 30 seconds.
 // Capstones: Vindicative (judgement on every enemy when an ally falls) and Beneficent (blessings
 // that revive their holder).
-import { ok, person, part, robe, torus, sphere, glow, mat, cyl, oct } from './kit.js';
+import { ok, person, part, robe, torus, sphere, glow, mat, cyl, oct, haze } from './kit.js';
 import { shadow, color } from './common.js';
 
 const COOLDOWN = 30;
@@ -85,17 +85,16 @@ export default {
         p.attach.torso.add(part(torus(0.125, 0.014, 4, 14), ok(80, 0.5, 0.55), [sx * 0.2, 0.17, 0], [Math.PI / 2, sx * -0.4, 0]));
       }
       p.flames = [];
-      const fire = glow(ok(95, 0.6, 0.88), 0.4);
       for (let i = 0; i < 9; i++) {
         const a = i / 9 * Math.PI * 2;
-        const f = part(oct(0.09), fire, [Math.cos(a) * 0.3, 0.15, Math.sin(a) * 0.3], [0, a, 0], [1, 2.4, 1]);
+        const f = haze(oct(0.09), ok(95, 0.6, 0.88), 0.4, [Math.cos(a) * 0.3, 0.15, Math.sin(a) * 0.3], [0, a, 0], [1, 2.4, 1]);
         p.flames.push(f); p.body.add(f);
       }
     }
     if (cap === 'beneficent') {
       // A shaft of sunlight falling on him from just above his head.
-      p.group.add(part(cyl(0.14, 0.42, 2, 14, 1, true), glow(ok(90, 0.5, 0.92), 0.09), [0, 1, 0]));
-      p.group.add(part(cyl(0.05, 0.2, 2, 10, 1, true), glow(ok(90, 0.5, 0.95), 0.12), [0, 1, 0]));
+      p.group.add(haze(cyl(0.14, 0.42, 2, 14, 1, true), ok(90, 0.5, 0.92), 0.09, [0, 1, 0]));
+      p.group.add(haze(cyl(0.05, 0.2, 2, 10, 1, true), ok(90, 0.5, 0.95), 0.12, [0, 1, 0]));
     }
     return p;
   },

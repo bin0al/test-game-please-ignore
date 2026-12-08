@@ -54,6 +54,7 @@ export class Enemies {
     this.chillColor = g.data.color('fx.chill').three;
     this.paralyzeColor = g.data.color('fx.lightning').three;
     this.charmColor = g.data.color('fx.charm').three;
+    this.stuckColor = g.data.color('fx.time').three;
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
     this._flow = { x: 0, y: 0 };
     this._near = [];
@@ -165,12 +166,13 @@ export class Enemies {
         const ox = e.x - o.x, oy = e.y - o.y, d2 = ox * ox + oy * oy, rr = e.radius + o.radius;
         if (d2 < rr * rr && d2 > 1e-6) { const d = Math.sqrt(d2), push = (rr - d) / rr; sx += ox / d * push; sy += oy / d * push; }
       });
-      const speed = e.speed * e.speedMultiplier;
-      e.x += (dx * speed + sx * 2.5) * dt;
-      e.y += (dy * speed + sy * 2.5) * dt;
+      const speed = e.speed * e.speedMultiplier, push = e.stuck > 0 ? 0 : 2.5; // stuck: not even shoved
+      e.x += (dx * speed + sx * push) * dt;
+      e.y += (dy * speed + sy * push) * dt;
       map.collide(e, e.radius * 0.9);
 
-      if (isEnemy) {
+      if (e.stuck > 0) { /* stuck outside of time: harmless */ }
+      else if (isEnemy) {
         // Charmed or taunted: hurts the enemy it is chasing.
         const rr = e.radius + target.radius + 0.1;
         if ((e.x - target.x) ** 2 + (e.y - target.y) ** 2 < rr * rr && g.time - e.lastContact > 0.6) {
@@ -215,6 +217,7 @@ export class Enemies {
       if (e.chill) c.lerp(this.chillColor, 0.45 + 0.08 * e.chill.stacks);
       if (e.paralyzed > 0) c.lerp(this.paralyzeColor, 0.6);
       if (e.charm > 0) c.lerp(this.charmColor, 0.6);
+      if (e.stuck > 0) c.lerp(this.stuckColor, 0.7);
       if (e.flash > 0) c.lerp(this.flashColor, 0.8);
       m.mesh.setColorAt(m.n, c);
       m.n++;

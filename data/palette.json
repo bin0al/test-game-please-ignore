@@ -43,6 +43,7 @@
     "fx.holy":         { "okhsl": [90, 0.45, 0.93] },
     "fx.holyFire":     { "okhsl": [95, 0.60, 0.90] },
     "fx.arcane":       { "okhsl": [300, 0.45, 0.70] },
+    "fx.time":         { "okhsl": [280, 0.35, 0.45] },
     "fx.heal":         { "okhsl": [150, 0.50, 0.78] },
     "fx.buff":         { "okhsl": [85, 0.40, 0.80] },
     "fx.charge":       { "okhsl": [95, 0.55, 0.85] },

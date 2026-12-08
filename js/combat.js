@@ -200,6 +200,15 @@ export class Combat {
     (e.holyFire ??= []).push({ dps: dps * (1 + m.dotDamage), remaining: duration * (1 + m.dotDuration), tick: DOT_TICK, src });
   }
 
+  /**
+   * Stuck outside of time (War Mage's Temporal): can't move, deals no contact damage, and its DoTs
+   * neither tick nor run down (new ones still land). Bosses are held for at most `bossSeconds`.
+   */
+  stick(e, seconds, bossSeconds = 1) {
+    if (e.dead) return;
+    e.stuck = Math.max(e.stuck ?? 0, e.def.boss ? Math.min(bossSeconds, seconds) : seconds);
+  }
+
   /** Shoves an enemy `distance` tiles along `angle` over about 0.2s (heavy enemies and bosses a third as far). */
   knockback(e, angle, distance) {
     if (e.dead) return;
@@ -221,6 +230,12 @@ export class Combat {
   tickEnemy(e, dt) {
     const m = this.mods;
     const interval = DOT_TICK / (1 + m.dotTickRate);
+    if (e.stuck > 0) {
+      // Frozen in time: only the stuck timer itself runs.
+      e.stuck -= dt;
+      e.speedMultiplier = 0;
+      return;
+    }
     for (const kind of ['burn', 'poison']) {
       const d = e.dots[kind];
       if (!d) continue;
@@ -249,7 +264,10 @@ export class Combat {
 
   // ---------- Chains, blasts, zones ----------
 
-  /** Lightning hops from `from` to the nearest unhit enemy, `hops` times (plus Discharging bonuses). */
+  /**
+   * Lightning hops from `from` to the nearest unhit enemy, `hops` times (plus Discharging bonuses).
+   * opts: hit() options plus { color, alreadyHit, onHit(e) (each enemy the chain reaches), noFx }.
+   */
   chain(from, damage, hops, range, src, opts = {}) {
     const m = this.mods;
     const total = hops + m.chainExtra, reach = range * (1 + m.chainRange);
@@ -260,9 +278,10 @@ export class Combat {
       const next = this.nearest(cx, cy, reach, e => !hit.has(e));
       if (!next) break;
       hit.add(next);
-      this.g.fx.lightning(cx, cy, next.x, next.y, opts.color ?? this.colors.lightning);
+      if (!opts.noFx) this.g.fx.lightning(cx, cy, next.x, next.y, opts.color ?? this.colors.lightning);
       cx = next.x; cy = next.y;
       this.hit(next, damage, src, { ...opts, isChain: true });
+      if (!next.dead) opts.onHit?.(next);
       cur = next;
     }
     return cur;

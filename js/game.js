@@ -260,7 +260,7 @@ export class Game {
     this.gems.drop(e.x, e.y, e.xp * (1 + this.enemyBonus.rewards)); // Enemy Strength raises rewards
     this.coins.onEnemyKilled(e);
     this.drops.onEnemyKilled(e);
-    for (const u of this.party.units) u.hook('onEnemyKilled')?.(u, e, this.combat);
+    for (const u of this.party.units) u.hook('onEnemyKilled')?.(u, e, this.combat, src);
     this.mode.onEnemyKilled?.(e);
     e.onKilled?.(e); // events' own enemies (a Champion's reward)
     if (e.def.boss) { dropRelicChest(this, e.x, e.y); this.hud.toast(`${e.def.name} defeated! It dropped a relic chest`); }

@@ -1,7 +1,7 @@
 // Glorious Sunface (Interdimensional, Divine): golden rings that spin in place. A nod, not a copy.
 // Capstones: Shattered (flail of rings, golden circles when hit) and Perfect (a homing orb of light).
 import * as THREE from 'three';
-import { ok, person, part, cyl, cone, box, glow, torus, oct, sphere, group } from './kit.js';
+import { ok, person, part, cyl, cone, box, glow, torus, oct, sphere, group, haze } from './kit.js';
 import { shadow } from './common.js';
 
 const GOLD = () => ok(80, 0.7, 0.72);
@@ -146,7 +146,7 @@ export default {
         const s = part(oct(0.035), glow(ok(90, 0.5, 0.95), 0.95), [Math.cos(a) * 0.38, 0.35 + (i % 3) * 0.35, Math.sin(a) * 0.38]);
         p.sparkles.push(s); p.body.add(s);
       }
-      p.body.add(part(sphere(0.48, 10, 8), glow(ok(85, 0.5, 0.85), 0.12), [0, 0.7, 0], [0, 0, 0], [1, 1.3, 1]));
+      p.body.add(haze(sphere(0.48, 10, 8), ok(85, 0.5, 0.85), 0.12, [0, 0.7, 0], [0, 0, 0], [1, 1.3, 1]));
     }
     return p;
   },
