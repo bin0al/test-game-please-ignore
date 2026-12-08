@@ -8,11 +8,11 @@ const FIRE = { damage: 2.5, burnDps: 1.2, burnSeconds: 3, cooldown: 2.2 };
 const RETRIBUTION = { burnDps: 1.5, burnSeconds: 4 };
 // Pure Soul: `rate` times as often; hits the target and its `extra` nearest enemies; every burn he
 // causes (attack and retribution) is `burnMult` times as strong.
-const PURE = { rate: 4, extra: 4, burnMult: 2, nearRadius: 6 };
+const PURE = { rate: 2, extra: 4, burnMult: 1.5, nearRadius: 6 };
 // Tainted Soul: lightning chains from each enemy his fire strikes, and (on retribution) from every
 // enemy on the field, setting everything it reaches alight. Only the first `fxChains` of a
 // retribution are drawn, to keep big crowds cheap.
-const TAINTED = { chainDamage: 1, hops: 2, reach: 3, fxChains: 25 };
+const TAINTED = { chainDamage: 4, hops: 2, reach: 3, fxChains: 25 };
 
 const DEEP_BLUE = () => ok(255, 0.75, 0.45);
 
@@ -72,7 +72,7 @@ export default {
     {
       id: 'pureSoul', name: 'Pure Soul', addTags: ['divine'],
       summary: 'A true adherent, almost a peer of the Ahura; His dedication is unmatched, his faith is unshakeable, and his war against the darkness is just beginning.',
-      ability: 'Rapidly sets random enemies ablaze, along with the 4 enemies nearest each. His burns are twice as strong. When a teammate dies, sets every enemy alight.',
+      ability: 'Quickly sets random enemies ablaze, along with the 4 enemies nearest each. His burns are 50% stronger. When a teammate dies, sets every enemy alight.',
       cooldown: FIRE.cooldown / PURE.rate,
       attack(u, k) {
         const e = pick(u, k);
