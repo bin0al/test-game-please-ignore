@@ -13,8 +13,12 @@ const EDGES = [];
 for (let i = 0; i < 16; i++) for (let b = 0; b < 4; b++) { const j = i ^ (1 << b); if (i < j) EDGES.push([i, j]); }
 
 const UP = new THREE.Vector3(0, 1, 0);
+// The farthest any point gets from the center, per unit of scale: a corner at w = √2 (most
+// magnified) with x = 0 and y, z = ±1. The model sits this high so it never dips into the floor.
+const REACH = Math.SQRT2 * W_DISTANCE / (W_DISTANCE - Math.SQRT2);
 
-/** color: THREE.Color. Returns { group, update(time, size), setFlash(color, amount), dispose() }. */
+/** color: THREE.Color. Returns { group, update(time, size), setFlash(color, amount), dispose() }.
+ *  The group's origin is the model's lowest possible point: place it at (or just above) the ground. */
 export function makeTesseract(color) {
   const group = new THREE.Group(), inner = new THREE.Group();
   group.add(inner);
@@ -29,6 +33,7 @@ export function makeTesseract(color) {
   return {
     group,
     update(t, size) {
+      inner.position.y = REACH * size * 0.32 + CORNER;
       const a = t * SPIN_4D, c = Math.cos(a), s = Math.sin(a);
       VERTS.forEach(([x, y, z, w], i) => {
         const xr = x * c - w * s, wr = x * s + w * c; // turn in the XW plane

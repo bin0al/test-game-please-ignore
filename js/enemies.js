@@ -200,7 +200,7 @@ export class Enemies {
       const m = this.meshes[e.def.id];
       const bob = Math.sin(t * 3 + e.phase) * 0.12;
       if (e.model) {
-        e.model.group.position.set(e.x, e.radius + 0.35 + bob, e.y);
+        e.model.group.position.set(e.x, 0.2 + bob, e.y); // models lift themselves clear of the floor
         e.model.update(t + e.phase, e.radius * 2);
         e.model.setFlash(this.flashColor, e.flash > 0 ? 0.8 : 0);
       } else {
